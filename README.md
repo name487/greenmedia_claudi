@@ -561,12 +561,12 @@ Hosting notes:
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 197 tests: Preference (fields, validation, photos, progress, AI facts, poster logo and colour, hashtag modes, publish switches), Settings (QR codes and standees, profiles, delete account, refunds, legal), My Plan (billing, coupons, practice checkout, Razorpay callback / webhook / forgery), monthly Report (summary, targets, trends, insights, PDF link), Google Media (validation, one a day, approval, live media API, retry), Google Post (daily keyword posts, auto-post as a standing approval), AI Post (items, posters, viral videos, approve/schedule, video publishing), owner review replies, owner home, Meta connect from the app, business score, clients/contacts CRUD, CSV import, users/roles/login, permissions, tenant isolation, escalation, state machines, publish failures,
+cd backend && pytest -q          # 200 tests: Preference (fields, validation, photos, progress, AI facts, poster logo and colour, hashtag modes, publish switches), Settings (QR codes and standees, profiles, delete account, refunds, legal), My Plan (billing, coupons, practice checkout, Razorpay callback / webhook / forgery), monthly Report (summary, targets, trends, insights, PDF link), Google Media (validation, one a day, approval, live media API, retry), Google Post (daily keyword posts, auto-post as a standing approval), AI Post (items, posters, viral videos, approve/schedule, video publishing), owner review replies, owner home, Meta connect from the app, business score, clients/contacts CRUD, CSV import, users/roles/login, permissions, tenant isolation, escalation, state machines, publish failures,
                                  #   and the Google flow (agency + per-client OAuth, encrypted tokens, persisted refresh, locations, review import, reply, posts, insights, revoked access, diagnostics, review fetch/edits, sample-data fallback, queue filters and bulk actions, OpenAI requests/errors/retry, brand-voice prompt, audit details,
                                  #   content statuses, AI post drafts, single-winner publishing, retries/backoff, Celery dispatch,
                                  #   Meta connect/link/publish to Facebook & Instagram, per-platform adapt + checks, calendar,
                                  #   approval guarantee on every publish path, master dashboard KPIs,
-                                 #   phone OTP sign-in: codes, limits, profiles, MSG91/Twilio)
+                                 #   phone OTP sign-in: codes, limits, profiles, NimbusIT/MSG91/Twilio)
 REDIS_TEST_URL=redis://127.0.0.1:6379/0 pytest -q tests/test_content_scheduling.py   # + a real Redis broker and Celery worker
 TEST_DATABASE_URL=postgresql+psycopg://greenmedia:greenmedia@127.0.0.1:5432/greenmedia_test pytest -q   # same suite on PostgreSQL
 TEST_DATABASE_URL='mysql+pymysql://USER:PASS@127.0.0.1:3306/greenmedia_test?charset=utf8mb4' UPGRADE_TEST_DATABASE_URL='mysql+pymysql://USER:PASS@127.0.0.1:3306/gm_upgrade?charset=utf8mb4' pytest -q   # on MySQL/MariaDB (both databases empty)
@@ -599,6 +599,7 @@ Agency staff sign in the same way, with their mobile number. The sign-in screen 
 **Sending the SMS** (`backend/.env`)
 - `SMS_PROVIDER=console` (default): the code only appears in the API log. On demo installs (`SEED_DEMO=1`) the app also shows a "Demo server — code 123456" chip.
 - The API log says which SMS sender is active on start, and logs every refused SMS and every number that got no SMS because no user has it. `python -m app.manage send-test-sms 98XXXXXXXX` sends one code (no account needed) and prints the provider's exact reply.
+- `SMS_PROVIDER=nimbusit` (or leave `SMS_PROVIDER` empty and fill `SMS_AUTHKEY`): for India, through NimbusIT's push SMS API (`/api/pushsms?usr=…&authkey=…&sender=…&mobile=…&text=…&rpt=…`, plus the DLT `entityid`/`templateid`; https first, plain http if the gateway has no https). Needs `SMS_HOST` (default `nimbusit.net`), `SMS_USER`, `SMS_AUTHKEY`, `SMS_SENDER`, `SMS_ENTITYID` (the DLT PE registration id), `SMS_TEMPLATEID`, `SMS_RPT=1` and `SMS_TEXT`: the approved template word for word, with `{#var#}` (or `{otp}`) where the code goes. DLT drops messages whose text differs from the template, so nothing is sent until `SMS_TEXT` is set.
 - `SMS_PROVIDER=msg91`: for India. Needs `MSG91_AUTH_KEY` and a DLT-approved OTP template (`MSG91_TEMPLATE_ID`, with `##OTP##`).
 - `SMS_PROVIDER=twilio`: needs `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM`.
 - With a real provider the code is never in the API response.

@@ -26,8 +26,10 @@ def first_set(env, *names: str) -> str:
 
 
 def sms_provider_from(env) -> str:
-    """SMS_PROVIDER (console, msg91 or twilio). An empty `SMS_PROVIDER=` line counts as not set (console)."""
-    return (env.get("SMS_PROVIDER") or "").strip().lower() or "console"
+    """SMS_PROVIDER (console, nimbusit, msg91 or twilio). An empty `SMS_PROVIDER=` line counts as not set: then a filled
+    SMS_AUTHKEY picks nimbusit, otherwise console."""
+    chosen = (env.get("SMS_PROVIDER") or "").strip().lower()
+    return chosen or ("nimbusit" if (env.get("SMS_AUTHKEY") or "").strip() else "console")
 
 class Settings:
     database_url: str = _db_url(os.getenv("DATABASE_URL", f"sqlite:///{Path(__file__).resolve().parents[1] / 'greenmedia.db'}"))
@@ -62,9 +64,18 @@ class Settings:
     # Fernet key for OAuth tokens at rest: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
     token_encryption_key: str = os.getenv("TOKEN_ENCRYPTION_KEY", "")
     # Phone OTP sign-in (mobile app). SMS_PROVIDER: console (code only in the server log — development/demo),
-    # msg91 (India: MSG91_AUTH_KEY + MSG91_TEMPLATE_ID with an ##OTP## variable) or twilio (TWILIO_ACCOUNT_SID,
-    # TWILIO_AUTH_TOKEN, TWILIO_FROM).
+    # nimbusit (India, DLT: SMS_HOST, SMS_USER, SMS_AUTHKEY, SMS_SENDER, SMS_ENTITYID, SMS_TEMPLATEID, SMS_RPT and SMS_TEXT =
+    # the approved template with {#var#} or {otp} for the code), msg91 (India: MSG91_AUTH_KEY + MSG91_TEMPLATE_ID with an
+    # ##OTP## variable) or twilio (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM). Filling only SMS_AUTHKEY picks nimbusit.
     sms_provider: str = sms_provider_from(os.environ)
+    sms_host: str = os.getenv("SMS_HOST", "nimbusit.net").strip()
+    sms_user: str = os.getenv("SMS_USER", "").strip()
+    sms_authkey: str = os.getenv("SMS_AUTHKEY", "").strip()
+    sms_sender: str = os.getenv("SMS_SENDER", "").strip()
+    sms_entityid: str = os.getenv("SMS_ENTITYID", "").strip()
+    sms_templateid: str = os.getenv("SMS_TEMPLATEID", "").strip()
+    sms_rpt: str = os.getenv("SMS_RPT", "1").strip()
+    sms_text: str = os.getenv("SMS_TEXT", "")
     msg91_auth_key: str = os.getenv("MSG91_AUTH_KEY", "")
     msg91_template_id: str = os.getenv("MSG91_TEMPLATE_ID", "")
     twilio_account_sid: str = os.getenv("TWILIO_ACCOUNT_SID", "")

@@ -163,6 +163,8 @@ def test_sms_provider_choice():
     assert sms_provider_from({}) == "console"
     assert sms_provider_from({"SMS_PROVIDER": ""}) == "console"  # the .env.example line left empty
     assert sms_provider_from({"SMS_PROVIDER": " Twilio "}) == "twilio"
+    assert sms_provider_from({"SMS_PROVIDER": "", "SMS_AUTHKEY": "ak"}) == "nimbusit"  # only NimbusIT's key filled
+    assert sms_provider_from({"SMS_PROVIDER": "msg91", "SMS_AUTHKEY": "ak"}) == "msg91"  # an explicit choice wins
 
 
 def test_unknown_number_is_explained_in_the_server_log(client, monkeypatch, caplog):
@@ -296,3 +298,68 @@ def test_admin_puts_a_real_email_on_a_user_and_it_receives_the_code(client, monk
     assert fake.sent[0]["To"] == "dr.anjali.rao@gmail.com" and "Sign-in code sent by email to dr••••@gmail.com" in caplog.text
     # the old demo address is no longer a login
     assert client.post("/api/auth/otp/request", json={"email": OWNER_EMAIL}).status_code == 200 and len(fake.sent) == 1
+
+
+
+GMT_TEMPLATE = "Your OTP for Green Media Technology login is {#var#}. Do not share it with anyone."
+
+
+def _nimbus(monkeypatch, handler, **over):
+    monkeypatch.setattr(sms, "http", httpx.Client(transport=httpx.MockTransport(handler)))
+    cfg = {"sms_provider": "nimbusit", "sms_host": "nimbusit.net", "sms_user": "u1", "sms_authkey": "ak", "sms_sender": "SNDRID",
+           "sms_entityid": "ent1", "sms_templateid": "tpl1", "sms_rpt": "1", "sms_text": GMT_TEMPLATE}
+    for k, v in (cfg | over).items():
+        monkeypatch.setattr(settings, k, v)
+
+
+def test_nimbusit_sends_the_dlt_template_and_the_code_signs_in(client, monkeypatch):
+    calls = []
+    _nimbus(monkeypatch, lambda r: calls.append(r) or httpx.Response(200, json={"STATUS": "OK", "RESPONSE": {"CODE": "100", "INFO": "msg-1"}}))
+    out = _code(client)
+    assert "dev_code" not in out  # a real SMS: the code is never in the answer
+    req = calls[0]
+    assert req.url.scheme == "https" and req.url.host == "nimbusit.net" and req.url.path == "/api/pushsms"
+    q = req.url.params
+    assert (q["usr"], q["user"], q["authkey"], q["sender"], q["mobile"], q["entityid"], q["templateid"], q["rpt"]) == \
+        ("u1", "u1", "ak", "SNDRID", "9876543210", "ent1", "tpl1", "1")
+    code = q["text"].removeprefix("Your OTP for Green Media Technology login is ").split(".")[0]
+    assert code.isdigit() and len(code) == settings.otp_length
+    assert q["text"] == GMT_TEMPLATE.replace("{#var#}", code)  # word for word, as DLT requires
+    assert _verify(client, code).status_code == 200
+    # NimbusIT's refusal reaches the app; without the template text nothing is sent
+    _nimbus(monkeypatch, lambda r: httpx.Response(200, json={"STATUS": "ERROR", "RESPONSE": {"CODE": "105", "INFO": "Invalid Template"}}))
+    r = client.post("/api/auth/otp/request", json={"phone": "9876543210"})
+    assert r.status_code == 502 and "NimbusIT: Invalid Template" in r.json()["detail"]
+    calls.clear()
+    _nimbus(monkeypatch, lambda r: calls.append(r) or httpx.Response(200, text="OK"), sms_text="")
+    r = client.post("/api/auth/otp/request", json={"phone": "9876543210"})
+    assert r.status_code == 502 and "missing SMS_TEXT" in r.json()["detail"] and not calls
+
+
+def test_nimbusit_plain_text_answers_and_http_fallback(client, monkeypatch):
+    calls = []
+
+    def handler(req):
+        calls.append(req)
+        if req.url.scheme == "https":
+            raise httpx.ConnectError("no https here", request=req)
+        return httpx.Response(200, text="SMS-SHOOT-ID/demo1234ab")  # NimbusIT answers in plain text
+
+    _nimbus(monkeypatch, handler, sms_entityid="", sms_templateid="", sms_text="OTP {otp}")
+    assert "dev_code" not in _code(client)
+    assert [c.url.scheme for c in calls] == ["https", "http"]  # like NimbusIT's sample when the gateway has no https
+    assert "entityid" not in calls[1].url.params  # the DLT ids are optional
+    monkeypatch.setattr(settings, "sms_host", "http://nimbusit.net")  # a scheme in SMS_HOST is used as is
+    calls.clear()
+    _code(client)
+    assert [c.url.scheme for c in calls] == ["http"]
+    _nimbus(monkeypatch, lambda r: httpx.Response(200, text="Wrong Username or Password"))
+    r = client.post("/api/auth/otp/request", json={"phone": "9876543210"})
+    assert r.status_code == 502 and "Wrong Username or Password" in r.json()["detail"]
+
+
+def test_send_test_sms_command_with_nimbusit(monkeypatch):
+    from app.manage import send_test_sms
+    _nimbus(monkeypatch, lambda r: httpx.Response(200, text="Message Submitted id-77"))
+    out = send_test_sms("98330 12303")
+    assert "SMS: NimbusIT via nimbusit.net as SNDRID" in out and "Provider replied: Message Submitted id-77" in out

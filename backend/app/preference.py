@@ -160,6 +160,8 @@ def poster_business(c: Client, base: dict) -> dict:
         out["logo"] = logo
     if p.get("brand_color") and COLOR.match(p["brand_color"]):
         out["color"] = p["brand_color"]
+    from .google_profile import branding  # Manage Google Profile → "Support Green Media branding"
+    out["credit"] = branding(c)
     return out
 
 

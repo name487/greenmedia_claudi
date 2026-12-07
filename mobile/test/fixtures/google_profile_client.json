@@ -1,0 +1,114 @@
+{
+ "client_id": 1,
+ "name": "Smile Dental Studio",
+ "city": "Pune",
+ "industry": "Dental Clinic",
+ "connected": true,
+ "live": false,
+ "verified": true,
+ "maps_uri": "",
+ "rating": 3.7,
+ "review_count": 798,
+ "logo_url": null,
+ "description": "Smile Dental Studio is a trusted dental clinic in Pune. We look after every customer personally, with experienced staff, clear prices and a welcoming place to visit.",
+ "phone": "+91 9339670711",
+ "primary_category": {
+  "name": "Dental Clinic",
+  "id": ""
+ },
+ "additional_categories": [],
+ "opening_date": "",
+ "hours": {
+  "MONDAY": {
+   "state": "open",
+   "open": "10:00",
+   "close": "19:00"
+  },
+  "TUESDAY": {
+   "state": "open",
+   "open": "10:00",
+   "close": "19:00"
+  },
+  "WEDNESDAY": {
+   "state": "open",
+   "open": "10:00",
+   "close": "19:00"
+  },
+  "THURSDAY": {
+   "state": "open",
+   "open": "10:00",
+   "close": "19:00"
+  },
+  "FRIDAY": {
+   "state": "open",
+   "open": "10:00",
+   "close": "19:00"
+  },
+  "SATURDAY": {
+   "state": "open",
+   "open": "10:00",
+   "close": "19:00"
+  },
+  "SUNDAY": {
+   "state": "open",
+   "open": "09:00",
+   "close": "17:00"
+  }
+ },
+ "website": "https://www.smiledentalstudio.in",
+ "address": "Pune",
+ "communication_phone": "+91 9339670711",
+ "branding": true,
+ "reply_sign_off": "",
+ "hours_summary": [
+  {
+   "days": "Mon – Sat",
+   "hours": "10:00 AM – 7:00 PM"
+  },
+  {
+   "days": "Sunday",
+   "hours": "9:00 AM – 5:00 PM"
+  }
+ ],
+ "open_status": {
+  "open": true,
+  "text": "Open now · closes 7:00 PM"
+ },
+ "photos": [
+  {
+   "key": "ADDITIONAL",
+   "label": "Additional",
+   "count": 0,
+   "items": []
+  },
+  {
+   "key": "COVER",
+   "label": "Cover",
+   "count": 0,
+   "items": []
+  },
+  {
+   "key": "INTERIOR",
+   "label": "Interior",
+   "count": 0,
+   "items": []
+  },
+  {
+   "key": "EXTERIOR",
+   "label": "Exterior",
+   "count": 0,
+   "items": []
+  }
+ ],
+ "posts": [],
+ "post_counts": {
+  "OFFER": 0,
+  "ALERT": 0,
+  "STANDARD": 0,
+  "EVENT": 0
+ },
+ "limits": {
+  "additional_categories": 9,
+  "description": 750
+ }
+}

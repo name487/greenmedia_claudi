@@ -121,6 +121,19 @@ def seed_plans(db: Session, clients: list[Client], when: date) -> None:
             c.plan_key, c.plan_until = key, end
 
 
+def demo_google_profile(c: Client) -> dict:
+    """Manage Google Profile sample: a description, the category and the hours from the owner's recording
+    (Mon–Sat 10 AM–7 PM, Sunday 9 AM–5 PM). No randomness, so the rest of the demo data stays the same."""
+    day = {"state": "open", "open": "10:00", "close": "19:00"}
+    return {
+        "description": f"{c.company_name} is a trusted {c.industry.lower()} in {c.city}. We look after every customer personally, "
+                       "with experienced staff, clear prices and a welcoming place to visit.",
+        "primary_category": {"name": c.industry, "id": ""}, "additional_categories": [],
+        "hours": {**{d: dict(day) for d in ("MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY")},
+                  "SUNDAY": {"state": "open", "open": "09:00", "close": "17:00"}},
+    }
+
+
 def seed(db: Session) -> None:
     r = random.Random(42)
     now = datetime.now(timezone.utc)
@@ -163,7 +176,8 @@ def seed(db: Session) -> None:
         db.flush()
         db.add(ClientContact(tenant_id=tenant.id, client_id=c.id, name=f"{r.choice(FIRST)} {r.choice(LAST)}", email=f"owner@{slug}.in", phone=f"+91 9{r.randint(100000000, 999999999)}", designation="Owner"))
         db.add(GmbAccount(tenant_id=tenant.id, client_id=c.id, location_id=f"locations/{r.randint(10**9, 9 * 10**9)}", status="disconnected" if i == 5 else "connected",
-                          last_sync=None if i == 5 else now, rating=round(3.6 + r.random() * 1.3, 1), review_count=r.randint(40, 900)))
+                          last_sync=None if i == 5 else now, rating=round(3.6 + r.random() * 1.3, 1), review_count=r.randint(40, 900),
+                          profile=demo_google_profile(c)))
         for p in ["facebook", "instagram", "linkedin"][: 1 if plan == "Starter" else 3]:
             db.add(SocialAccount(tenant_id=tenant.id, client_id=c.id, platform=p, handle=f"@{slug}", status="expired" if (i == 7 and p == "instagram") else "connected"))
 

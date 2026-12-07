@@ -235,6 +235,10 @@ def render_poster(client_id: int, photo_rel: str, item: dict, business: dict, co
         y = _centered(d, _wrap(d, item["description"], font(36), w - 200)[:2], font(36), w // 2, y + 6, (210, 220, 235))
     line = " · ".join(x for x in (business["name"], business.get("phone", "")) if x)
     _centered(d, [line], font(38), w // 2, h - 90, accent)
+    if business.get("credit"):  # a small credit, when the owner keeps "Support Green Media branding" on
+        fc = font(22)
+        credit = "Made with Green Media"
+        d.text((w - d.textlength(credit, font=fc) - 24, h - 36), credit, font=fc, fill=(200, 210, 225))
     logo = _logo(business, 150)
     if logo:  # top-right, on a white ring
         d.ellipse((w - 200, 30, w - 30, 200), fill=(255, 255, 255))

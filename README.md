@@ -561,7 +561,7 @@ Hosting notes:
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 200 tests: Preference (fields, validation, photos, progress, AI facts, poster logo and colour, hashtag modes, publish switches), Settings (QR codes and standees, profiles, delete account, refunds, legal), My Plan (billing, coupons, practice checkout, Razorpay callback / webhook / forgery), monthly Report (summary, targets, trends, insights, PDF link), Google Media (validation, one a day, approval, live media API, retry), Google Post (daily keyword posts, auto-post as a standing approval), AI Post (items, posters, viral videos, approve/schedule, video publishing), owner review replies, owner home, Meta connect from the app, business score, clients/contacts CRUD, CSV import, users/roles/login, permissions, tenant isolation, escalation, state machines, publish failures,
+cd backend && pytest -q          # 205 tests: Manage Google Profile (hours, categories, Google updates, posts with types), Preference (fields, validation, photos, progress, AI facts, poster logo and colour, hashtag modes, publish switches), Settings (QR codes and standees, profiles, delete account, refunds, legal), My Plan (billing, coupons, practice checkout, Razorpay callback / webhook / forgery), monthly Report (summary, targets, trends, insights, PDF link), Google Media (validation, one a day, approval, live media API, retry), Google Post (daily keyword posts, auto-post as a standing approval), AI Post (items, posters, viral videos, approve/schedule, video publishing), owner review replies, owner home, Meta connect from the app, business score, clients/contacts CRUD, CSV import, users/roles/login, permissions, tenant isolation, escalation, state machines, publish failures,
                                  #   and the Google flow (agency + per-client OAuth, encrypted tokens, persisted refresh, locations, review import, reply, posts, insights, revoked access, diagnostics, review fetch/edits, sample-data fallback, queue filters and bulk actions, OpenAI requests/errors/retry, brand-voice prompt, audit details,
                                  #   content statuses, AI post drafts, single-winner publishing, retries/backoff, Celery dispatch,
                                  #   Meta connect/link/publish to Facebook & Instagram, per-platform adapt + checks, calendar,
@@ -570,7 +570,7 @@ cd backend && pytest -q          # 200 tests: Preference (fields, validation, ph
 REDIS_TEST_URL=redis://127.0.0.1:6379/0 pytest -q tests/test_content_scheduling.py   # + a real Redis broker and Celery worker
 TEST_DATABASE_URL=postgresql+psycopg://greenmedia:greenmedia@127.0.0.1:5432/greenmedia_test pytest -q   # same suite on PostgreSQL
 TEST_DATABASE_URL='mysql+pymysql://USER:PASS@127.0.0.1:3306/greenmedia_test?charset=utf8mb4' UPGRADE_TEST_DATABASE_URL='mysql+pymysql://USER:PASS@127.0.0.1:3306/gm_upgrade?charset=utf8mb4' pytest -q   # on MySQL/MariaDB (both databases empty)
-cd mobile  && flutter analyze && flutter test   # 51 tests: Preference (progress, socials, tabs, poster fields, logo upload, hashtags, colour, choices, publish and religious switches, AI terms), Settings (privacy choice, legal, QRs, standee scan, change profile, refund, delete account), My Plan (billing details, compare, choose plan, coupon, pay, back active), Report (summary, filters, trends, download, month), Google Media (tabs, where/what to upload, gallery + camera upload, approve, retry), Google Post (approve, edit, reject, post automatically, write now), AI Post (tabs, viral video flow, items + poster), owner review replies + reply settings, owner home (help, Facebook/Instagram connect, carousel, performance, calendar, keyword planner), phone or email OTP sign-in (owners and staff; SMS refused, no demo chip with a real SMS), no email or server option on the sign-in screen, role-based navigation, escalation UI, API contract
+cd mobile  && flutter analyze && flutter test   # 53 tests: Manage Google Profile (edit in place, hours, AI rewrite, offer post), Preference (progress, socials, tabs, poster fields, logo upload, hashtags, colour, choices, publish and religious switches, AI terms), Settings (privacy choice, legal, QRs, standee scan, change profile, refund, delete account), My Plan (billing details, compare, choose plan, coupon, pay, back active), Report (summary, filters, trends, download, month), Google Media (tabs, where/what to upload, gallery + camera upload, approve, retry), Google Post (approve, edit, reject, post automatically, write now), AI Post (tabs, viral video flow, items + poster), owner review replies + reply settings, owner home (help, Facebook/Instagram connect, carousel, performance, calendar, keyword planner), phone or email OTP sign-in (owners and staff; SMS refused, no demo chip with a real SMS), no email or server option on the sign-in screen, role-based navigation, escalation UI, API contract
 ```
 
 The Flutter tests use JSON fixtures captured from the real API, so they catch contract drift.
@@ -839,6 +839,22 @@ API: `GET /api/clients/{id}/plan`, `PUT …/plan/billing`, `POST …/plan/quote 
 API: `GET /api/clients/{id}/settings`, `GET|PUT …/preference`, `GET|POST …/qrs`, `POST …/qrs/claim {code}`,
 `POST …/qrs/{qr}/link` → standee PNG, `GET|POST …/refunds`, `GET /api/auth/profiles`, `POST /api/auth/switch {user_id}`,
 `PUT /api/auth/prefs {analytics}`, `POST /api/auth/delete-account {confirm: "DELETE"}`, `GET /api/legal/{privacy|terms|refund}`.
+
+### Manage Google Profile
+
+From the avatar on an owner's Home (**Manage Google Profile — Edit your Google business profile**): the business's Google listing in one screen, modelled on Dhanda AI.
+
+- **Profile card:** banner and logo, name with a verified tick, category · city, **Open in Google**, the description with **Rewrite with AI** (a suggestion to edit before saving; a tidy template without an AI key) and a tip when there are no photos yet.
+- **Business basics**, edited in place: primary phone, primary category (one), additional categories (up to 9, as chips), opening date (month and year).
+- **Regular hours:** "Open now · closes 7:00 PM" (India time) and the week grouped ("Mon – Sat 10:00 AM – 7:00 PM"). **Edit** sets each day to Open (with times), Closed or 24 h, with **Apply to all days**.
+- **Photos & videos:** Additional / Cover / Interior / Exterior tabs from Google Media; **Add photo** / **Add video** open Google Media's upload.
+- **Posts on Google:** Offer / Alert / Standard / Event tabs, delete (a published post is removed from Google too) and **Add post**: Standard, Offer (title, dates, coupon, terms) or Event (title, dates). Posts follow the usual approval rules and go to Google with their type.
+- **Contact & address:** website, address, and the communication phone for WhatsApp notifications.
+- **AI & automation:** the AI reply salutation (the sign-off AI review replies end with) and **Support Green Media Branding** (a small "Made with Green Media" credit on AI posters).
+
+For a live Google profile, description, phone, website, hours, opening date and categories picked from Google's own list (category search uses Google's list when connected) are sent to Google through the Business Information API; if Google refuses, nothing is saved and the app shows Google's reason. Address changes stay in the app (Google re-verifies a new address).
+
+API: `GET`/`PATCH /api/clients/{id}/google-profile`, `POST …/google-profile/rewrite-description`, `GET …/google-profile/categories?q=`, `POST …/google-profile/posts`, `DELETE …/google-profile/posts/{post}`.
 
 ### Preference
 

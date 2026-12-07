@@ -12,6 +12,7 @@ import 'content_screen.dart';
 import 'dashboard_screen.dart';
 import 'google_media_screen.dart';
 import 'google_post_screen.dart';
+import 'manage_google_profile_screen.dart';
 import 'my_plan_screen.dart';
 import 'owner_report_screen.dart';
 import 'owner_settings_screen.dart';
@@ -138,7 +139,9 @@ void showMoreMenu(BuildContext context) {
     context: context,
     showDragHandle: true,
     builder: (sheet) => SafeArea(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
+      // scrolls when the items don't fit (small phones, landscape)
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
           leading: CircleAvatar(child: Text(session.me!.name[0])),
           title: Text(session.me!.name),
@@ -179,6 +182,17 @@ void showMoreMenu(BuildContext context) {
                 : const _Page(title: 'Settings', child: SettingsScreen())));
           },
         ),
+        if (session.me!.isClient && session.me!.clientId != null)
+          ListTile(
+            key: const Key('menu-google-profile'),
+            leading: const Icon(Icons.storefront_outlined),
+            title: const Text('Manage Google Profile'),
+            subtitle: const Text('Edit your Google business profile'),
+            onTap: () {
+              Navigator.pop(sheet);
+              Navigator.push(context, MaterialPageRoute<void>(builder: (_) => ManageGoogleProfileScreen(clientId: session.me!.clientId!)));
+            },
+          ),
         ListTile(
           leading: const Icon(Icons.logout),
           title: const Text('Sign out'),
@@ -188,6 +202,7 @@ void showMoreMenu(BuildContext context) {
           },
         ),
       ]),
+      ),
     ),
   );
 }

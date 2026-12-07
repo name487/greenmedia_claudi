@@ -1,0 +1,12 @@
+{
+ "id": 9,
+ "type": "OFFER",
+ "text": "20% off all teeth whitening this month",
+ "title": "20% Off whitening",
+ "start": "2026-12-10",
+ "end": "2026-12-31",
+ "coupon": "SMILE20",
+ "status": "scheduled",
+ "posted": false,
+ "date": "2026-12-07T06:42:45.975505"
+}

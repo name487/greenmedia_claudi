@@ -561,7 +561,7 @@ Hosting notes:
 ## Tests
 
 ```bash
-cd backend && pytest -q          # 205 tests: Manage Google Profile (hours, categories, Google updates, posts with types), Preference (fields, validation, photos, progress, AI facts, poster logo and colour, hashtag modes, publish switches), Settings (QR codes and standees, profiles, delete account, refunds, legal), My Plan (billing, coupons, practice checkout, Razorpay callback / webhook / forgery), monthly Report (summary, targets, trends, insights, PDF link), Google Media (validation, one a day, approval, live media API, retry), Google Post (daily keyword posts, auto-post as a standing approval), AI Post (items, posters, viral videos, approve/schedule, video publishing), owner review replies, owner home, Meta connect from the app, business score, clients/contacts CRUD, CSV import, users/roles/login, permissions, tenant isolation, escalation, state machines, publish failures,
+cd backend && pytest -q          # 210 tests: refunds (complete through Razorpay or practice, plan cancelled, other plans kept, reject, webhook, 7-day window), Manage Google Profile (hours, categories, Google updates, posts with types), Preference (fields, validation, photos, progress, AI facts, poster logo and colour, hashtag modes, publish switches), Settings (QR codes and standees, profiles, delete account, refunds, legal), My Plan (billing, coupons, practice checkout, Razorpay callback / webhook / forgery), monthly Report (summary, targets, trends, insights, PDF link), Google Media (validation, one a day, approval, live media API, retry), Google Post (daily keyword posts, auto-post as a standing approval), AI Post (items, posters, viral videos, approve/schedule, video publishing), owner review replies, owner home, Meta connect from the app, business score, clients/contacts CRUD, CSV import, users/roles/login, permissions, tenant isolation, escalation, state machines, publish failures,
                                  #   and the Google flow (agency + per-client OAuth, encrypted tokens, persisted refresh, locations, review import, reply, posts, insights, revoked access, diagnostics, review fetch/edits, sample-data fallback, queue filters and bulk actions, OpenAI requests/errors/retry, brand-voice prompt, audit details,
                                  #   content statuses, AI post drafts, single-winner publishing, retries/backoff, Celery dispatch,
                                  #   Meta connect/link/publish to Facebook & Instagram, per-platform adapt + checks, calendar,
@@ -570,7 +570,7 @@ cd backend && pytest -q          # 205 tests: Manage Google Profile (hours, cate
 REDIS_TEST_URL=redis://127.0.0.1:6379/0 pytest -q tests/test_content_scheduling.py   # + a real Redis broker and Celery worker
 TEST_DATABASE_URL=postgresql+psycopg://greenmedia:greenmedia@127.0.0.1:5432/greenmedia_test pytest -q   # same suite on PostgreSQL
 TEST_DATABASE_URL='mysql+pymysql://USER:PASS@127.0.0.1:3306/greenmedia_test?charset=utf8mb4' UPGRADE_TEST_DATABASE_URL='mysql+pymysql://USER:PASS@127.0.0.1:3306/gm_upgrade?charset=utf8mb4' pytest -q   # on MySQL/MariaDB (both databases empty)
-cd mobile  && flutter analyze && flutter test   # 53 tests: Manage Google Profile (edit in place, hours, AI rewrite, offer post), Preference (progress, socials, tabs, poster fields, logo upload, hashtags, colour, choices, publish and religious switches, AI terms), Settings (privacy choice, legal, QRs, standee scan, change profile, refund, delete account), My Plan (billing details, compare, choose plan, coupon, pay, back active), Report (summary, filters, trends, download, month), Google Media (tabs, where/what to upload, gallery + camera upload, approve, retry), Google Post (approve, edit, reject, post automatically, write now), AI Post (tabs, viral video flow, items + poster), owner review replies + reply settings, owner home (help, Facebook/Instagram connect, carousel, performance, calendar, keyword planner), phone or email OTP sign-in (owners and staff; SMS refused, no demo chip with a real SMS), no email or server option on the sign-in screen, role-based navigation, escalation UI, API contract
+cd mobile  && flutter analyze && flutter test   # 56 tests: refunds (owner sees the refund and the ended plan; staff Complete refund), Manage Google Profile (edit in place, hours, AI rewrite, offer post), Preference (progress, socials, tabs, poster fields, logo upload, hashtags, colour, choices, publish and religious switches, AI terms), Settings (privacy choice, legal, QRs, standee scan, change profile, refund, delete account), My Plan (billing details, compare, choose plan, coupon, pay, back active), Report (summary, filters, trends, download, month), Google Media (tabs, where/what to upload, gallery + camera upload, approve, retry), Google Post (approve, edit, reject, post automatically, write now), AI Post (tabs, viral video flow, items + poster), owner review replies + reply settings, owner home (help, Facebook/Instagram connect, carousel, performance, calendar, keyword planner), phone or email OTP sign-in (owners and staff; SMS refused, no demo chip with a real SMS), no email or server option on the sign-in screen, role-based navigation, escalation UI, API contract
 ```
 
 The Flutter tests use JSON fixtures captured from the real API, so they catch contract drift.
@@ -839,6 +839,31 @@ API: `GET /api/clients/{id}/plan`, `PUT …/plan/billing`, `POST …/plan/quote 
 API: `GET /api/clients/{id}/settings`, `GET|PUT …/preference`, `GET|POST …/qrs`, `POST …/qrs/claim {code}`,
 `POST …/qrs/{qr}/link` → standee PNG, `GET|POST …/refunds`, `GET /api/auth/profiles`, `POST /api/auth/switch {user_id}`,
 `PUT /api/auth/prefs {analytics}`, `POST /api/auth/delete-account {confirm: "DELETE"}`, `GET /api/legal/{privacy|terms|refund}`.
+
+### Refunds: cancel a plan and give the money back
+
+1. **The owner asks** in the app (Settings → Refund Request → the plan → **Request Refund**), within `REFUND_DAYS` (7)
+   days of paying. The plan keeps running while the request waits; the account manager gets a task.
+2. **The team completes it**, from the web dashboard (**Payments → Refunds**) or the staff app (**More → Refunds**).
+   **Complete refund** is filled in with what was paid less the 3% payment gateway charge. Change the amount for the
+   policy's other deductions (onboarding 25%, GST already filed) and say why in the note. Confirming it:
+   - refunds a Razorpay payment through Razorpay (`POST /v1/payments/{id}/refund`, normal speed: 5–7 business days to
+     the owner's bank; in test mode with `rzp_test_` keys, no real money moves). A practice (demo) payment is only recorded.
+   - marks the payment **Refunded** with the amount, date and Razorpay refund id (`rfnd_…`),
+   - **cancels the plan**: its months come off, so the plan ends where the business's other paid plans end, or the day
+     before this payment's months began (the app shows it as ended),
+   - closes the request and the account manager's task, writes the audit log and emails the owner (with SMTP set up).
+   **Reject** (with a note to the owner) closes the request instead; the plan stays.
+3. **The owner sees it** in the app: Refund Request shows **Refunded ₹… · on date · your plan is cancelled** (or the
+   team's note), and My Plan shows the payment as Refunded and the plan as ended. The web **Payment history** shows it too.
+
+Who can complete refunds: staff whose role can edit clients (`client.edit`, e.g. Admin and Account Manager), never the
+owner. Razorpay's `refund.processed` / `refund.failed` webhook events update the refund's status: add them to the same
+webhook in the Razorpay dashboard (Settings → Webhooks) as `payment_link.paid`. If Razorpay refuses (for example, the
+payment is not captured yet), nothing changes and its reason is shown.
+
+API: `GET /api/refund-requests?status=open|refunded|rejected`, `POST /api/refund-requests/{id}/complete {amount?, note}`
+(amount in paise; default: paid less 3%), `POST /api/refund-requests/{id}/reject {note}`.
 
 ### Manage Google Profile
 

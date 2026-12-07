@@ -412,7 +412,7 @@ class PlanPayment(Base):
     amount: Mapped[int] = mapped_column(Integer)  # paise, after any coupon
     list_amount: Mapped[int] = mapped_column(Integer)  # paise, before the coupon
     coupon: Mapped[str] = mapped_column(String(40), default="")
-    status: Mapped[str] = mapped_column(String(20), default="created", index=True)  # created | paid | failed | expired
+    status: Mapped[str] = mapped_column(String(20), default="created", index=True)  # created | paid | failed | expired | refunded
     provider: Mapped[str] = mapped_column(String(20), default="razorpay")  # razorpay | demo
     link_id: Mapped[str] = mapped_column(String(80), default="", index=True)  # Razorpay payment link id
     payment_ref: Mapped[str] = mapped_column(String(80), default="")  # Razorpay payment id once paid
@@ -422,6 +422,11 @@ class PlanPayment(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=now)
     paid_at: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
+    # A completed refund (Refund Request → "Complete refund"): the plan it bought is cancelled
+    refund_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)  # paise
+    refund_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)  # Razorpay refund id (rfnd_…)
+    refund_status: Mapped[str | None] = mapped_column(String(20), nullable=True)  # Razorpay's: pending | processed | failed
+    refunded_at: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
 
 
 class ReviewQr(Base):
@@ -451,9 +456,13 @@ class RefundRequest(Base):
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
     payment_id: Mapped[int] = mapped_column(ForeignKey("plan_payments.id"), index=True)
     reason: Mapped[str] = mapped_column(Text, default="")
-    status: Mapped[str] = mapped_column(String(20), default="open")  # open | approved | rejected
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open | refunded | rejected
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=now)
+    refund_amount: Mapped[int | None] = mapped_column(Integer, nullable=True)  # paise, what was refunded
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)  # the team's note to the owner (deductions, reason for rejecting)
+    handled_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    handled_at: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
 
 
 class Competitor(Base):

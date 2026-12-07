@@ -7,7 +7,7 @@
 
 <div class="grid stats">
   <div class="stat"><span class="stat-label">Collected</span><strong class="stat-value">{{ s.collected|inr }}</strong>
-    <span class="stat-hint">{{ s.payments_paid }} paid payment{{ s.payments_paid|pluralize }}</span></div>
+    <span class="stat-hint">{{ s.payments_paid }} paid payment{{ s.payments_paid|pluralize }}{% if s.payments_refunded %} · {{ s.refunded|inr }} refunded{% endif %}</span></div>
   <div class="stat"><span class="stat-label">This month</span><strong class="stat-value">{{ s.this_month|inr }}</strong></div>
   <a class="stat link" href="?tab=plans"><span class="stat-label">Active plans</span><strong class="stat-value txt-green">{{ s.plans_active }}</strong>
     <span class="stat-hint">running more than {{ s.expiring_days }} days</span></a>
@@ -19,6 +19,7 @@
 <nav class="pill-tabs" aria-label="Payments views">
   <a href="?tab=history" class="{% if tab == 'history' %}on{% endif %}" id="tab-history">Payment history</a>
   <a href="?tab=plans" class="{% if tab == 'plans' %}on{% endif %}" id="tab-plans">Client plans</a>
+  <a href="?tab=refunds" class="{% if tab == 'refunds' %}on{% endif %}" id="tab-refunds">Refunds{% if open_refunds %} <span class="badge badge-red">{{ open_refunds }}</span>{% endif %}</a>
 </nav>
 
 {% if tab == "history" %}
@@ -35,12 +36,57 @@
         <td data-label="Client" class="primary"><a href="{% url 'client_detail' p.client_id %}">{{ p.company_name }}</a></td>
         <td data-label="Plan">{{ p.plan_name }}</td>
         <td data-label="Amount">{{ p.amount|inr }}{% if p.coupon %}<div class="muted small">{{ p.coupon }} · was {{ p.list_amount|inr }}</div>{% endif %}</td>
-        <td data-label="Status">{% if p.status == "paid" %}<span class="badge badge-green">Paid</span>{% elif p.status == "failed" %}<span class="badge badge-red">Failed</span>{% else %}<span class="badge badge-gray">{{ p.status|capfirst }}</span>{% endif %}
+        <td data-label="Status">{% if p.status == "paid" %}<span class="badge badge-green">Paid</span>{% elif p.status == "refunded" %}<span class="badge badge-amber">Refunded {{ p.refund_amount|inr }}</span>
+          <div class="muted small">{{ p.refunded_at|when:"long" }}{% if p.refund_status and not p.demo %} · {{ p.refund_status }}{% endif %}</div>{% elif p.status == "failed" %}<span class="badge badge-red">Failed</span>{% else %}<span class="badge badge-gray">{{ p.status|capfirst }}</span>{% endif %}
           {% if p.demo %}<span class="badge badge-gray">practice</span>{% elif p.test %}<span class="badge badge-gray">test</span>{% endif %}</td>
         <td data-label="Plan period">{% if p.period_start %}{{ p.period_start|when:"long" }} – {{ p.period_end|when:"long" }}{% else %}<span class="muted">—</span>{% endif %}</td>
-        <td data-label="Reference" class="muted small">{{ p.payment_ref|default:"—" }}</td>
+        <td data-label="Reference" class="muted small">{{ p.payment_ref|default:"—" }}{% if p.refund_ref %}<div>{{ p.refund_ref }}</div>{% endif %}</td>
       </tr>
     {% empty %}<tr><td colspan="7" class="muted">No payments{% if status %} with this status{% endif %} yet. They appear here when a business buys a plan in the app (My Plan).</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% elif tab == "refunds" %}
+<section class="card">
+  <header class="card-head"><h3>Refund requests</h3>
+    <div class="chips">{% for k, label in statuses %}<a class="chip{% if k == status %} on{% endif %}" href="?tab=refunds&status={{ k|default:'all' }}">{{ label }}{% if k %} ({{ r.counts|get:k }}){% endif %}</a>{% endfor %}</div>
+  </header>
+  <p class="muted small">Owners ask from the app (Settings → Refund Request) within {{ r.refund_days }} days of paying. <strong>Complete refund</strong> sends the money back
+    through Razorpay (a practice payment is only recorded), cancels the plan it bought and emails the owner. The amount is filled in with what they paid less the
+    payment gateway's charge; change it for other deductions in the refund policy and say why in the note.</p>
+  <div class="table-wrap"><table class="table responsive" id="refunds-table">
+    <thead><tr><th>Asked</th><th>Client</th><th>Payment</th><th>Reason</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+    {% for q in r.requests %}
+      <tr id="refund-{{ q.id }}">
+        <td data-label="Asked">{{ q.created_at|when:"long" }}</td>
+        <td data-label="Client" class="primary"><a href="{% url 'client_detail' q.client_id %}">{{ q.company_name }}</a></td>
+        <td data-label="Payment">{{ q.payment.plan_name }} · {{ q.payment.amount|inr }}
+          <div class="muted small">paid {{ q.payment.paid_at|default:q.payment.created_at|when:"long" }} · {{ q.payment.payment_ref|default:"—" }}
+          {% if q.payment.demo %}<span class="badge badge-gray">practice</span>{% elif q.payment.test %}<span class="badge badge-gray">test</span>{% endif %}</div></td>
+        <td data-label="Reason">{{ q.reason|default:"—" }}</td>
+        <td data-label="Status">{% if q.status == "open" %}<span class="badge badge-amber">Waiting</span>{% elif q.status == "refunded" %}<span class="badge badge-green">Refunded {{ q.refund_amount|inr }}</span>{% else %}<span class="badge badge-red">Rejected</span>{% endif %}
+          {% if q.handled_at %}<div class="muted small">{{ q.handled_at|when:"long" }}{% if q.handled_by %} · {{ q.handled_by }}{% endif %}</div>{% endif %}
+          {% if q.payment.refund_ref %}<div class="muted small">{{ q.payment.refund_ref }}{% if q.payment.refund_status and not q.payment.demo %} · {{ q.payment.refund_status }}{% endif %}</div>{% endif %}
+          {% if q.note %}<div class="muted small">“{{ q.note }}”</div>{% endif %}</td>
+        <td data-label="">{% if q.status == "open" and r.can_handle %}
+          <details class="refund-actions"><summary class="btn sm" id="complete-{{ q.id }}">Complete refund</summary>
+            <form method="post" class="form" style="margin-top:8px;min-width:220px">{% csrf_token %}
+              <input type="hidden" name="action" value="complete_refund"><input type="hidden" name="request_id" value="{{ q.id }}">
+              <label>Refund amount (₹)<input name="amount" inputmode="decimal" value="{{ q.suggested_amount|rupees }}"></label>
+              <div class="muted small">Paid {{ q.payment.amount|inr }} · {{ q.gateway_fee_pct }}% gateway charge deducted</div>
+              <label>Note to the owner<input name="note" maxlength="1000" placeholder="e.g. 3% gateway charge deducted"></label>
+              <button class="btn" type="submit" id="confirm-{{ q.id }}" onclick="return confirm('Refund ' + this.form.amount.value + ' rupees to {{ q.company_name|escapejs }} and cancel their plan?')">Refund &amp; cancel plan</button>
+            </form></details>
+          <details class="refund-actions"><summary class="btn sm ghost">Reject</summary>
+            <form method="post" class="form" style="margin-top:8px;min-width:220px">{% csrf_token %}
+              <input type="hidden" name="action" value="reject_refund"><input type="hidden" name="request_id" value="{{ q.id }}">
+              <label>Why? (sent to the owner)<input name="note" required minlength="3" maxlength="1000"></label>
+              <button class="btn danger" type="submit">Reject request</button>
+            </form></details>
+        {% elif q.status == "open" %}<span class="muted small">Waiting for the account manager</span>{% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="6" class="muted">No refund requests{% if status %} here{% endif %}.</td></tr>{% endfor %}
     </tbody>
   </table></div>
 </section>

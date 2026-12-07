@@ -62,6 +62,15 @@ def inr(paise):
 
 
 @register.filter
+def rupees(paise):
+    """Paise → "15520.50" for a form field (no ₹ or commas, paise only when there are any)."""
+    if paise in (None, ""):
+        return ""
+    r, p = divmod(int(paise), 100)
+    return f"{r}.{p:02d}" if p else str(r)
+
+
+@register.filter
 def badge(status):
     s = str(status or "")
     return format_html('<span class="badge badge-{}">{}</span>', TONE.get(s, "gray"), s.replace("_", " "))

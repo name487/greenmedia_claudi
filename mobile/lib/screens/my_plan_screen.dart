@@ -255,19 +255,27 @@ class _PaymentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final paid = p['status'] == 'paid';
+    final refunded = p['status'] == 'refunded';
+    const amber = Color(0xFFE08A1E);
+    final colour = paid ? green : refunded ? amber : red;
     final when = DateTime.parse((p['paid_at'] ?? p['created_at']) as String).toLocal();
     final period = p['period_end'] == null
         ? ''
         : '  ·  ${DateFormat('d MMM yy').format(DateTime.parse(p['period_start'] as String))} – ${DateFormat('d MMM yy').format(DateTime.parse(p['period_end'] as String))}';
+    final refund = refunded && p['refunded_at'] != null
+        ? '\nRefunded ${rupees(p['refund_amount'] as num)} on ${DateFormat('d MMM yyyy').format(DateTime.parse(p['refunded_at'] as String).toLocal())} · plan cancelled'
+        : '';
     return Card(
       key: Key('payment-${p['id']}'),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       child: ListTile(
-        leading: CircleAvatar(backgroundColor: (paid ? green : red).withValues(alpha: .12), child: Icon(paid ? Icons.check : Icons.close, color: paid ? green : red)),
+        leading: CircleAvatar(
+            backgroundColor: colour.withValues(alpha: .12), child: Icon(paid ? Icons.check : refunded ? Icons.undo_rounded : Icons.close, color: colour)),
         title: Text('${p['plan_name']} · ${rupees(p['amount'] as num)}${p['demo'] == true ? ' (practice)' : ''}'),
-        subtitle: Text('${DateFormat('d MMM yyyy').format(when)}$period${(p['coupon'] as String).isEmpty ? '' : '  ·  ${p['coupon']}'}'),
+        subtitle: Text('${DateFormat('d MMM yyyy').format(when)}$period${(p['coupon'] as String).isEmpty ? '' : '  ·  ${p['coupon']}'}$refund'),
+        isThreeLine: refund.isNotEmpty,
         trailing: Text(paid ? 'Paid' : (p['status'] as String)[0].toUpperCase() + (p['status'] as String).substring(1),
-            style: TextStyle(color: paid ? green : red, fontWeight: FontWeight.w600)),
+            style: TextStyle(color: colour, fontWeight: FontWeight.w600)),
       ),
     );
   }

@@ -135,6 +135,8 @@ class GmbAccount(Base):
     address: Mapped[str] = mapped_column(String(300), default="")
     maps_uri: Mapped[str] = mapped_column(String(500), default="")
     review_uri: Mapped[str] = mapped_column(String(500), default="")  # Google's "write a review" link (metadata.newReviewUri)
+    # Manage Google Profile (app): description, phone, categories, opening date, hours, website, address… (google_profile.py)
+    profile: Mapped[dict | None] = mapped_column(JSON, default=dict, nullable=True)
     # The client's own Google sign-in (per-client OAuth). Tokens are Fernet-encrypted; the access token is
     # cached here with its expiry and refreshed from the refresh token shortly before it runs out.
     google_email: Mapped[str] = mapped_column(String(200), default="")
@@ -302,6 +304,8 @@ class ContentItem(Base):
     # status "generating" (gen_progress = steps done) → "in_review", or "gen_failed" with gen_error.
     media_type: Mapped[str] = mapped_column(String(10), default="")  # "" | image | video | text (Google Post)
     target_keyword: Mapped[str] = mapped_column(String(200), default="")  # the search term a Google Post is written around
+    # A Google Post's type and details: {"type": STANDARD|OFFER|EVENT, "title", "start", "end", "coupon", "terms"}
+    gmb_post: Mapped[dict | None] = mapped_column(JSON, default=dict, nullable=True)
     video_url: Mapped[str] = mapped_column(String(1000), default="")
     template: Mapped[str] = mapped_column(String(40), default="")
     gen_progress: Mapped[int] = mapped_column(Integer, default=0)

@@ -63,6 +63,9 @@ var analyticsOn = false;
 /// The fake Preference as saved so far (null: as captured).
 Map<String, dynamic>? prefState;
 
+/// The fake Manage Google Profile as saved so far (null: as captured).
+Map<String, dynamic>? gpState;
+
 /// Fake backend: `who` is decided by the login email.
 MockClient fakeApi(List<String> calls) {
   var who = 'admin', videoPolls = 0;
@@ -156,6 +159,29 @@ MockClient fakeApi(List<String> calls) {
         return json({'deleted': true});
       case ('GET', '/api/clients/1/settings'):
         return json(fixture('settings_client'));
+      case ('GET', '/api/clients/1/google-profile'):
+        return json(gpState ??= fixture('google_profile_client') as Map<String, dynamic>);
+      case ('PATCH', '/api/clients/1/google-profile'):
+        final b = jsonDecode(req.body) as Map<String, dynamic>;
+        ((sentBodies['gp'] ??= <Map<String, dynamic>>[]) as List).add(b);
+        final st = gpState ??= fixture('google_profile_client') as Map<String, dynamic>;
+        st.addAll(b);
+        return json({...st, 'notes': <String>[], 'saved_on_google': false});
+      case ('GET', '/api/clients/1/google-profile/categories'):
+        return json(fixture('google_profile_categories'));
+      case ('POST', '/api/clients/1/google-profile/rewrite-description'):
+        return json({'description': 'Smile Dental Studio is a trusted dental clinic in Pune.', 'source': 'template'});
+      case ('POST', '/api/clients/1/google-profile/posts'):
+        final b = jsonDecode(req.body) as Map<String, dynamic>;
+        sentBodies['gp-post'] = b;
+        if (b['type'] != 'STANDARD' && ((b['title'] as String).isEmpty || (b['start'] as String).isEmpty)) {  // like the real API
+          return json({'detail': (b['title'] as String).isEmpty ? 'Give the offer a title' : 'Choose the start date'}, 422);
+        }
+        final post = {...fixture('google_profile_post') as Map<String, dynamic>, 'type': b['type'], 'title': b['title'], 'text': b['text']};
+        final st = gpState ??= fixture('google_profile_client') as Map<String, dynamic>;
+        st['posts'] = [post, ...st['posts'] as List];
+        st['post_counts'] = {...st['post_counts'] as Map, b['type'] as String: 1};
+        return json(post, 201);
       case ('GET', '/api/clients/1/preference'):
         return json(prefState ??= fixture('preference_client') as Map<String, dynamic>);
       case ('PATCH', '/api/clients/1/preference'):
@@ -193,6 +219,13 @@ MockClient fakeApi(List<String> calls) {
         return json(fixture('legal_terms'));
     }
     if (req.method == 'POST' && RegExp(r'^/api/clients/1/qrs/\d+/link$').hasMatch(req.url.path)) return json(fixture('qr_link'));
+    final gpDel = RegExp(r'^/api/clients/1/google-profile/posts/(\d+)$').firstMatch(req.url.path);
+    if (req.method == 'DELETE' && gpDel != null) {
+      sentBodies['gp-del'] = int.parse(gpDel.group(1)!);
+      final st = gpState!;
+      st['posts'] = (st['posts'] as List).where((p) => (p as Map)['id'] != int.parse(gpDel.group(1)!)).toList();
+      return http.Response('', 204);
+    }
     // My Plan (fixtures captured from the real API)
     switch ((req.method, req.url.path)) {
       case ('GET', '/api/clients/1/plan'):
@@ -1391,6 +1424,131 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Needs reply ('), findsOneWidget);
     expect(find.byType(ReviewCard), findsWidgets);
+  });
+
+  group('owner Manage Google Profile', () {
+    Future<void> openProfile(WidgetTester tester) async {
+      gpState = null;
+      sentBodies.clear();
+      await pumpApp(tester, []);
+      await signIn(tester, 'anjali@smiledental.in');
+      await tester.tap(find.byKey(const Key('owner-menu')));
+      await tester.pumpAndSettle();
+      expect(find.text('Edit your Google business profile'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('menu-google-profile')));
+      await tester.pumpAndSettle();
+    }
+
+    Finder list() => find.descendant(of: find.byKey(const Key('gp-list')), matching: find.byType(Scrollable)).first;
+
+    Future<void> reveal(WidgetTester tester, Finder f) async {
+      if (f.evaluate().isEmpty) {
+        await tester.dragUntilVisible(f, list(), const Offset(0, -250), maxIteration: 40)
+            .catchError((Object _) => tester.dragUntilVisible(f, list(), const Offset(0, 250), maxIteration: 40));
+      }
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapIt(WidgetTester tester, Finder f) async {
+      await reveal(tester, f);
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    Finder inRow(String row, String key) => find.descendant(of: find.byKey(Key(row)), matching: find.byKey(Key(key)));
+    List<Map> patches() => ((sentBodies['gp'] as List?) ?? []).cast<Map>();
+
+    testWidgets('profile card, hours, basics and the AI settings', (tester) async {
+      await openProfile(tester);
+      final p = fixture('google_profile_client') as Map<String, dynamic>;
+      expect(find.text('Manage Google Profile'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('gp-name'))).data, 'Smile Dental Studio');
+      expect(find.textContaining('No photos yet'), findsOneWidget);
+      expect(find.text((p['open_status'] as Map)['text'] as String), findsOneWidget);
+      expect(find.text('Mon – Sat'), findsOneWidget);
+
+      // primary phone, edited in place
+      await tapIt(tester, find.byKey(const Key('gp-phone')));
+      expect(find.text('This is the number customers call from your listing.'), findsOneWidget);
+      await tester.enterText(inRow('gp-phone', 'input'), '098765 43210');
+      await tapIt(tester, inRow('gp-phone', 'save'));
+      expect(patches().last, {'phone': '098765 43210'});
+
+      // primary category from the search
+      await tapIt(tester, find.byKey(const Key('gp-primary')));
+      expect(find.textContaining('One only'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('primary-search')), 'dent');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      final first = (((fixture('google_profile_categories') as Map)['items'] as List).first as Map)['name'] as String;
+      await tapIt(tester, find.byKey(Key('cat-$first')));
+      expect(find.byKey(Key('chip-$first')), findsOneWidget);
+      await tapIt(tester, inRow('gp-primary', 'save'));
+      expect(patches().last, {'primary_category': {'name': first, 'id': ''}});
+
+      // opening date: month and year
+      await tapIt(tester, find.byKey(const Key('gp-opening')));
+      await tapIt(tester, find.byKey(const Key('open-month')));
+      await tester.tap(find.text('Jan').last);
+      await tester.pumpAndSettle();
+      await tapIt(tester, find.byKey(const Key('open-year')));
+      await tester.tap(find.text('${DateTime.now().year}').last);
+      await tester.pumpAndSettle();
+      await tapIt(tester, inRow('gp-opening', 'save'));
+      expect(patches().last, {'opening_date': '${DateTime.now().year}-01'});
+
+      // hours: Sunday closed
+      await tapIt(tester, find.byKey(const Key('gp-hours-edit')));
+      await tapIt(tester, find.byKey(const Key('day-SUNDAY-closed')));
+      await tapIt(tester, find.descendant(of: find.byType(Column), matching: find.byKey(const Key('save'))).last);
+      final hours = patches().last['hours'] as Map;
+      expect(hours['SUNDAY'], {'state': 'closed'});
+      expect(hours['MONDAY'], {'state': 'open', 'open': '10:00', 'close': '19:00'});
+
+      // rewrite the description with AI, then save it
+      await tapIt(tester, find.byKey(const Key('gp-rewrite')));
+      expect(find.text('Rewrite with AI'), findsWidgets);
+      await tester.tap(find.byKey(const Key('description-save')));
+      await tester.pumpAndSettle();
+      expect(patches().last, {'description': 'Smile Dental Studio is a trusted dental clinic in Pune.'});
+
+      // AI reply salutation and the branding switch
+      await tapIt(tester, find.byKey(const Key('gp-signoff')));
+      await tester.enterText(inRow('gp-signoff', 'input'), 'Dhanyavaad from our team');
+      await tapIt(tester, inRow('gp-signoff', 'save'));
+      expect(patches().last, {'reply_sign_off': 'Dhanyavaad from our team'});
+      await tapIt(tester, find.byKey(const Key('gp-branding')));
+      expect(patches().last, {'branding': false});
+    });
+
+    testWidgets('add an offer post, then delete it', (tester) async {
+      await openProfile(tester);
+      await tapIt(tester, find.byKey(const Key('gp-add-post')));
+      await tester.tap(find.byKey(const Key('post-type-OFFER')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('post-text')), '20% off all teeth whitening this month');
+      await tester.tap(find.byKey(const Key('post-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Give the offer a title'), findsOneWidget); // the server checks the title and dates
+      await tester.enterText(find.byKey(const Key('post-title')), '20% Off whitening');
+      await tester.enterText(find.byKey(const Key('post-start')), '2026-12-10');
+      await tester.enterText(find.byKey(const Key('post-end')), '2026-12-31');
+      await tester.enterText(find.byKey(const Key('post-coupon')), 'SMILE20');
+      await tester.ensureVisible(find.byKey(const Key('post-submit')));
+      await tester.tap(find.byKey(const Key('post-submit')));
+      await tester.pumpAndSettle();
+      expect(sentBodies['gp-post'], {'type': 'OFFER', 'text': '20% off all teeth whitening this month', 'title': '20% Off whitening',
+        'start': '2026-12-10', 'end': '2026-12-31', 'coupon': 'SMILE20', 'terms': ''});
+      final id = (fixture('google_profile_post') as Map)['id'];
+      await reveal(tester, find.byKey(Key('post-$id')));
+      expect(find.text('20% Off whitening'), findsOneWidget);
+      await tapIt(tester, find.byKey(Key('post-del-$id')));
+      await tester.tap(find.byKey(const Key('post-del-confirm')));
+      await tester.pumpAndSettle();
+      expect(sentBodies['gp-del'], id);
+      expect(find.byKey(Key('post-$id')), findsNothing);
+    });
   });
 
   group('owner Preference', () {

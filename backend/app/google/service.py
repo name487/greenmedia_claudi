@@ -238,10 +238,23 @@ def publish_reply(client: Client, review_id: str, comment: str) -> dict:
     return client_for(source(gmb)).reply(gmb.google_account, gmb.location_id, review_id, comment)
 
 
-def publish_post(client: Client, summary: str) -> str:
+def publish_post(client: Client, summary: str, details: dict | None = None) -> str:
     gmb = client.gmb
-    post = client_for(source(gmb)).create_post(gmb.google_account, gmb.location_id, summary, client.website or None)
+    post = client_for(source(gmb)).create_post(gmb.google_account, gmb.location_id, summary, client.website or None, details)
     return post.get("name", "")
+
+
+def delete_post(client: Client, post_name: str) -> None:
+    client_for(source(client.gmb)).delete_post(post_name)
+
+
+def update_location(client: Client, body: dict, mask: list[str]) -> dict:
+    gmb = client.gmb
+    return client_for(source(gmb)).update_location(gmb.location_id, body, mask)
+
+
+def search_categories(client: Client, query: str) -> list[dict]:
+    return client_for(source(client.gmb)).categories(query)
 
 
 def upload_media(client: Client, source_url: str, video: bool, category: str) -> str:

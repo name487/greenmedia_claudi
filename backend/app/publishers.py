@@ -64,7 +64,8 @@ def upload_profile_media(client: Client, source_url: str, video: bool, category:
         raise _google_error(e) from e
 
 
-def publish_post(client: Client, platform: str, copy: str, image_url: str = "", link: str = "", video_url: str = "") -> str:
+def publish_post(client: Client, platform: str, copy: str, image_url: str = "", link: str = "", video_url: str = "",
+                 gmb_post: dict | None = None) -> str:
     """Post one platform version. Live accounts go to the real API (Google Business Profile, Meta Graph for
     Facebook/Instagram); demo accounts are simulated with a fake id. Raises PublishError (transient or not)."""
     if platform == "gmb":
@@ -72,7 +73,7 @@ def publish_post(client: Client, platform: str, copy: str, image_url: str = "", 
             raise PublishError("Google Business Profile is not connected")
         if client.gmb.is_live:
             try:
-                return google.publish_post(client, copy)
+                return google.publish_post(client, copy, gmb_post)
             except google_api.GoogleApiError as e:
                 raise _google_error(e) from e
     else:

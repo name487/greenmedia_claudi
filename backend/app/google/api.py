@@ -182,11 +182,34 @@ class Gbp:
     def delete_reply(self, account: str, location: str, review_id: str) -> None:
         self._send("DELETE", f"{V4_BASE}/{account}/{location}/reviews/{review_id}/reply")
 
-    def create_post(self, account: str, location: str, summary: str, url: str | None = None) -> dict:
-        body: dict = {"languageCode": "en", "summary": summary[:1500], "topicType": "STANDARD"}
-        if url:
+    def create_post(self, account: str, location: str, summary: str, url: str | None = None, details: dict | None = None) -> dict:
+        """details: {"type": STANDARD|OFFER|EVENT, "title", "start", "end" (YYYY-MM-DD), "coupon", "terms"} (Manage Google Profile)."""
+        d = details or {}
+        kind = d.get("type") or "STANDARD"
+        body: dict = {"languageCode": "en", "summary": summary[:1500], "topicType": kind}
+        if kind in ("OFFER", "EVENT") and d.get("start"):
+            def day(s):
+                y, m, dd = (int(x) for x in s.split("-"))
+                return {"year": y, "month": m, "day": dd}
+            body["event"] = {"title": (d.get("title") or summary)[:58],
+                             "schedule": {"startDate": day(d["start"]), "endDate": day(d.get("end") or d["start"])}}
+        if kind == "OFFER" and (d.get("coupon") or d.get("terms")):
+            body["offer"] = {k: v for k, v in (("couponCode", d.get("coupon")), ("termsConditions", d.get("terms"))) if v}
+        if url and kind != "OFFER":
             body["callToAction"] = {"actionType": "LEARN_MORE", "url": url}
         return self._send("POST", f"{V4_BASE}/{account}/{location}/localPosts", json=body).json()
+
+    def delete_post(self, post_name: str) -> None:
+        self._send("DELETE", f"{V4_BASE}/{post_name}")
+
+    def update_location(self, location: str, body: dict, mask: list[str]) -> dict:
+        """PATCH the profile's business information (only the fields in mask)."""
+        return self._send("PATCH", f"{INFO_BASE}/{location}", params={"updateMask": ",".join(mask)}, json=body).json()
+
+    def categories(self, query: str) -> list[dict]:
+        """Google's own category names for India, matching query: [{"name": "categories/gcid:dentist", "displayName": "Dentist"}]."""
+        return self._get(f"{INFO_BASE}/categories", regionCode="IN", languageCode="en", filter=f"displayName={query}",
+                         view="BASIC", pageSize=20).get("categories", [])
 
     def upload_media(self, account: str, location: str, source_url: str, video: bool, category: str) -> dict:
         """Add a photo or video to the profile from a public URL (Google fetches it)."""

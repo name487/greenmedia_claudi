@@ -20,6 +20,8 @@ class FakeGoogle:
         self.replies: dict[str, str] = {}
         self.posts: list[dict] = []
         self.media: list[dict] = []
+        self.location_patches: list[tuple[str, dict]] = []
+        self.deleted_posts: list[str] = []
         yday = date.today() - timedelta(days=1)
         self.reviews = [
             {"reviewId": "r-new", "reviewer": {"displayName": "Meena K"}, "starRating": "TWO", "comment": "Waited an hour, staff were rude.",
@@ -85,6 +87,15 @@ class FakeGoogle:
             rid = url.split("/reviews/")[1].split("/")[0]
             self.replies[rid] = json.loads(body)["comment"]
             return j({"comment": self.replies[rid], "updateTime": "2026-09-28T10:00:00Z"})
+        if url.split("?")[0] == f"{api.INFO_BASE}/{LOCATION}" and m == "PATCH":  # Manage Google Profile
+            self.location_patches.append((parse_qs(urlparse(url).query)["updateMask"][0], json.loads(body)))
+            return j({"name": LOCATION})
+        if url.split("?")[0] == f"{api.INFO_BASE}/categories" and m == "GET":
+            return j({"categories": [{"name": "categories/gcid:dentist", "displayName": "Dentist"},
+                                     {"name": "categories/gcid:dental_clinic", "displayName": "Dental clinic"}]})
+        if "/localPosts/" in url and m == "DELETE":
+            self.deleted_posts.append(url.split(f"{api.V4_BASE}/")[1])
+            return j({})
         if url.startswith(f"{api.V4_BASE}/{ACCOUNT}/{LOCATION}/localPosts") and m == "POST":
             self.posts.append(json.loads(body))
             return j({"name": f"{ACCOUNT}/{LOCATION}/localPosts/p{len(self.posts)}", "state": "LIVE"})

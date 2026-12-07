@@ -318,7 +318,9 @@ def refunds(client_id: int, user: User = Depends(require_section("dashboard")), 
         ok, why = _refundable(p, open_ids)
         pays.append({**plans.payment_out(p), "refundable": ok, "why_not": why})
     return {"policy": legal.refund_policy(), "payments": pays,
-            "requests": [{"id": r.id, "payment_id": r.payment_id, "status": r.status, "reason": r.reason, "created_at": _iso(r.created_at)} for r in reqs]}
+            "requests": [{"id": r.id, "payment_id": r.payment_id, "status": r.status, "reason": r.reason, "created_at": _iso(r.created_at),
+                          "refund_amount": r.refund_amount, "note": r.note or "", "handled_at": _iso(r.handled_at),
+                          "payment": plans.payment_out(db.get(PlanPayment, r.payment_id))} for r in reqs]}
 
 
 class RefundIn(BaseModel):

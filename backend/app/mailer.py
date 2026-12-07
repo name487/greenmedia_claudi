@@ -66,12 +66,21 @@ def send_otp(email: str, code: str) -> str:
     if not enabled():
         log.warning("Email OTP for %s: %s (no SMTP_HOST — set it to send real email)", email, code)
         return "console: written to the server log only"
+    return send(email, f"{code} is your Green Media sign-in code",
+                f"Your Green Media sign-in code is {code}.\n\nIt expires in {minutes} minutes. "
+                "If you didn't ask for it, you can ignore this email; nobody can sign in without the code.\n")
+
+
+def send(email: str, subject: str, body: str) -> str:
+    """Send a plain-text email. Raises MailError when the mail server refuses."""
+    if not enabled():
+        log.warning("Email to %s not sent (no SMTP_HOST): %s", email, subject)
+        return "console: written to the server log only"
     msg = EmailMessage()
-    msg["Subject"] = f"{code} is your Green Media sign-in code"
+    msg["Subject"] = subject
     msg["From"] = sender()
     msg["To"] = email
-    msg.set_content(f"Your Green Media sign-in code is {code}.\n\nIt expires in {minutes} minutes. "
-                    "If you didn't ask for it, you can ignore this email; nobody can sign in without the code.\n")
+    msg.set_content(body)
     try:
         if smtp_factory:
             server = smtp_factory()

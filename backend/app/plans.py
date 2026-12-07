@@ -221,4 +221,63 @@ def payment_out(p: PlanPayment) -> dict:
     return {"id": p.id, "plan": p.plan_key, "plan_name": PLAN.get(p.plan_key, {}).get("name", p.plan_key), "amount": p.amount,
             "list_amount": p.list_amount, "coupon": p.coupon, "status": p.status, "demo": p.provider == "demo",
             "created_at": _iso(p.created_at), "paid_at": _iso(p.paid_at),
-            "period_start": p.period_start.isoformat() if p.period_start else None, "period_end": p.period_end.isoformat() if p.period_end else None}
+            "period_start": p.period_start.isoformat() if p.period_start else None, "period_end": p.period_end.isoformat() if p.period_end else None,
+            "refund_amount": p.refund_amount, "refund_ref": p.refund_ref or "", "refund_status": p.refund_status or "", "refunded_at": _iso(p.refunded_at)}
+
+
+# ---------- refunds (Refund Request → "Complete refund") ----------
+
+GATEWAY_FEE_PCT = 3  # the refund policy deducts the payment gateway's charges
+
+
+def suggested_refund(pay: PlanPayment) -> int:
+    """The amount the team is offered by default: what was paid, less the gateway's charges (they can change it)."""
+    return pay.amount - pay.amount * GATEWAY_FEE_PCT // 100
+
+
+def refund(db: Session, pay: PlanPayment, amount: int, note: str = "") -> PlanPayment:
+    """Give the money back and cancel the plan the payment bought. A Razorpay payment is refunded through Razorpay
+    (the amount reaches the owner's account in 5–7 business days); a practice (demo) payment just records it."""
+    if pay.status != "paid":
+        raise PlanError("Only a paid payment can be refunded" if pay.status != "refunded" else "This payment is already refunded")
+    if not 100 <= amount <= pay.amount:
+        raise PlanError(f"The refund must be between ₹1 and ₹{pay.amount // 100:,}")
+    if pay.provider == "razorpay":
+        if not pay.payment_ref:
+            raise PlanError("Razorpay's payment id isn't known for this payment — refund it from the Razorpay dashboard")
+        r = http.post(f"{API}/payments/{pay.payment_ref}/refund", auth=(settings.razorpay_key_id, settings.razorpay_key_secret),
+                      json={"amount": amount, "speed": "normal", "receipt": f"gm-refund-{pay.id}",
+                            "notes": {"plan_payment": str(pay.id), "note": note[:250]}})
+        if r.status_code >= 400:
+            try:
+                why = r.json().get("error", {}).get("description") or r.text[:200]
+            except ValueError:
+                why = r.text[:200]
+            log.warning("Razorpay refund failed for payment %s: %s %s", pay.id, r.status_code, why)
+            raise PlanError(f"Razorpay didn't refund it: {why}")
+        out = r.json()
+        pay.refund_ref, pay.refund_status = out.get("id", ""), out.get("status") or "pending"
+    else:
+        pay.refund_ref, pay.refund_status = f"demo_rfnd_{pay.id}", "processed"
+    pay.status, pay.refund_amount, pay.refunded_at = "refunded", amount, datetime.now(timezone.utc)
+    cancel_plan(db, pay)
+    return pay
+
+
+def cancel_plan(db: Session, pay: PlanPayment) -> None:
+    """Take a refunded payment's months off the plan: the plan now ends where the client's other paid payments end
+    (or, with nothing else bought, the day before this payment's months began)."""
+    c = db.get(Client, pay.client_id)
+    others = list(db.scalars(select(PlanPayment).where(PlanPayment.client_id == c.id, PlanPayment.status == "paid", PlanPayment.id != pay.id)
+                             .order_by(PlanPayment.period_end)))
+    others = [p for p in others if p.period_end]
+    if others:
+        last = others[-1]
+        c.plan_key, c.plan_until = last.plan_key, last.period_end
+        c.plan = "Social Media" if last.plan_key == "social_monthly" else "Pro"
+    else:  # the plan ends the day before this payment's months began (it shows as ended in the app)
+        c.plan_until = pay.period_start - timedelta(days=1) if pay.period_start else today() - timedelta(days=1)
+
+
+def by_refund(db: Session, refund_ref: str) -> PlanPayment | None:
+    return db.scalar(select(PlanPayment).where(PlanPayment.refund_ref == refund_ref, PlanPayment.provider == "razorpay")) if refund_ref else None

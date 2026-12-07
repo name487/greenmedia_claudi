@@ -103,17 +103,58 @@ def dashboard(request):
 
 # ---------- payments ----------
 
-PAYMENT_STATUSES = [("", "All"), ("paid", "Paid"), ("failed", "Failed"), ("expired", "Link expired")]
+PAYMENT_STATUSES = [("", "All"), ("paid", "Paid"), ("refunded", "Refunded"), ("failed", "Failed"), ("expired", "Link expired")]
+
+
+REFUND_STATUSES = [("open", "Waiting"), ("refunded", "Refunded"), ("rejected", "Rejected"), ("", "All")]
+
+
+def _paise(text: str) -> int | None:
+    """"15,520.50" (rupees, as typed) → 1552050 paise; blank → None (the suggested amount)."""
+    text = (text or "").replace(",", "").replace("₹", "").strip()
+    if not text:
+        return None
+    try:
+        return round(float(text) * 100)
+    except ValueError:
+        return -1  # the API refuses it with a clear message
 
 
 @login_required("dashboard")
 def payments(request):
-    tab = "plans" if request.GET.get("tab") == "plans" else "history"
+    tab = request.GET.get("tab")
+    tab = tab if tab in ("plans", "refunds") else "history"
+    if request.method == "POST" and request.POST.get("action") in ("complete_refund", "reject_refund"):
+        rid = _int(request.POST.get("request_id"))
+        try:
+            if request.POST["action"] == "complete_refund":
+                body = {"note": request.POST.get("note", "").strip()}
+                amount = _paise(request.POST.get("amount", ""))
+                if amount is not None:
+                    body["amount"] = amount
+                r = request.api.post(f"/api/refund-requests/{rid}/complete", body)
+                messages.success(request, f"Refund of ₹{r['refund_amount'] / 100:,.2f} completed for {r['company_name']}. Their plan is cancelled."
+                                 + (" Razorpay sends it to their account in 5–7 business days." if not r["payment"]["demo"] else ""))
+            else:
+                r = request.api.post(f"/api/refund-requests/{rid}/reject", {"note": request.POST.get("note", "").strip()})
+                messages.success(request, f"Refund request from {r['company_name']} rejected.")
+        except ApiError as e:
+            messages.error(request, e.detail if e.status != 422 or "amount" not in e.detail.lower() else f"Amount: {e.detail}")
+        return redirect(f"{request.path}?tab=refunds")
     status = request.GET.get("status", "")
-    if status not in dict(PAYMENT_STATUSES):
+    ctx = {"tab": tab}
+    if tab == "refunds":
+        status = request.GET.get("status", "open")
+        status = "" if status == "all" else status if status in dict(REFUND_STATUSES) else "open"
+        ctx |= {"r": request.api.get("/api/refund-requests", status=status), "statuses": REFUND_STATUSES}
+    elif status not in dict(PAYMENT_STATUSES):
         status = ""
-    d = request.api.get("/api/plan-payments", status=status)
-    return render(request, "portal/payments.html", {"d": d, "s": d["summary"], "tab": tab, "status": status, "statuses": PAYMENT_STATUSES})
+    d = request.api.get("/api/plan-payments", status="" if tab == "refunds" else status)
+    open_refunds = ctx["r"]["counts"]["open"] if tab == "refunds" else request.api.get("/api/refund-requests", status="open")["counts"]["open"]
+    ctx |= {"d": d, "s": d["summary"], "status": status, "open_refunds": open_refunds}
+    if tab != "refunds":
+        ctx["statuses"] = PAYMENT_STATUSES
+    return render(request, "portal/payments.html", ctx)
 
 
 # ---------- clients ----------

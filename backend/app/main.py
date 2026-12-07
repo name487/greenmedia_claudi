@@ -21,6 +21,7 @@ from .routers import monthly_report as monthly_report_router
 from .routers import google_profile as google_profile_router
 from .routers import owner_settings as owner_settings_router
 from .routers import plans as plans_router
+from .routers import refunds as refunds_router
 from .routers import reply_settings
 from .routers import settings as settings_router
 from .seed import init_db
@@ -82,6 +83,7 @@ app.include_router(monthly_report_router.router)
 app.include_router(plans_router.router)
 app.include_router(plans_router.public)
 app.include_router(plans_router.overview)
+app.include_router(refunds_router.router)
 app.include_router(google_profile_router.router)
 for r in (owner_settings_router.router, owner_settings_router.public, owner_settings_router.staff, owner_settings_router.legal_router):
     app.include_router(r)

@@ -17,6 +17,7 @@ import 'my_plan_screen.dart';
 import 'owner_report_screen.dart';
 import 'owner_settings_screen.dart';
 import 'owner_reviews_screen.dart';
+import 'refunds_screen.dart';
 import 'reports_screen.dart';
 import 'reviews_screen.dart';
 import 'seo_screen.dart';
@@ -167,6 +168,18 @@ void showMoreMenu(BuildContext context) {
             onTap: () {
               Navigator.pop(sheet);
               Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MyPlanScreen(clientId: session.me!.clientId!)));
+            },
+          ),
+        // The team: owners' refund requests, with "Complete refund"
+        if (!session.me!.isClient && session.me!.sees('dashboard'))
+          ListTile(
+            key: const Key('menu-refunds'),
+            leading: const Icon(Icons.currency_exchange_rounded),
+            title: const Text('Refunds'),
+            subtitle: const Text('Refund requests from business owners'),
+            onTap: () {
+              Navigator.pop(sheet);
+              Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const RefundsScreen()));
             },
           ),
         ListTile(

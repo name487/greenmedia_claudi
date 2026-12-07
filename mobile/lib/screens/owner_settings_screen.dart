@@ -964,16 +964,7 @@ class _RefundScreenState extends State<RefundScreen> {
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
-                if ((d['requests'] as List).isNotEmpty)
-                  Card(
-                    color: const Color(0xFFFFF8E1),
-                    child: ListTile(
-                      key: const Key('refund-open'),
-                      leading: const Icon(Icons.hourglass_top, color: Color(0xFFE08A1E)),
-                      title: Text('${(d['requests'] as List).length} refund request${(d['requests'] as List).length == 1 ? '' : 's'}'),
-                      subtitle: Text('Latest: ${((d['requests'] as List).first as Map)['status']}'),
-                    ),
-                  ),
+                for (final r in (d['requests'] as List).cast<Map<String, dynamic>>()) _RequestCard(r: r),
                 Card(
                   child: Column(
                     children: [
@@ -1045,6 +1036,44 @@ class _RefundScreenState extends State<RefundScreen> {
       ],
     ),
   );
+}
+
+/// One of the owner's refund requests: waiting, refunded (amount, date, plan cancelled) or not approved (the team's note).
+class _RequestCard extends StatelessWidget {
+  const _RequestCard({required this.r});
+  final Map<String, dynamic> r;
+
+  @override
+  Widget build(BuildContext context) {
+    final pay = r['payment'] as Map<String, dynamic>;
+    final day = DateFormat('d MMM yyyy');
+    final status = r['status'] as String;
+    final (bg, fg, icon, title) = switch (status) {
+      'refunded' => (const Color(0xFFE8F6EE), green, Icons.check_circle, 'Refunded ${rupees(r['refund_amount'] as num)}'),
+      'rejected' => (const Color(0xFFFDECEC), red, Icons.cancel, 'Refund not approved'),
+      _ => (const Color(0xFFFFF8E1), const Color(0xFFE08A1E), Icons.hourglass_top, 'Refund requested'),
+    };
+    final lines = <String>[
+      '${pay['plan_name']} · ${rupees(pay['amount'] as num)} · asked ${day.format(DateTime.parse(r['created_at'] as String).toLocal())}',
+      if (status == 'open') 'Our team will process it within 2 working days.',
+      if (status == 'refunded') ...[
+        'Refunded on ${day.format(DateTime.parse(r['handled_at'] as String).toLocal())} · your plan is cancelled',
+        pay['demo'] == true ? 'Practice payment: no real money moved.' : 'It reaches your account within 5–7 business days.',
+        if ((pay['refund_ref'] as String? ?? '').isNotEmpty && pay['demo'] != true) 'Reference: ${pay['refund_ref']}',
+      ],
+      if ((r['note'] as String? ?? '').isNotEmpty) '“${r['note']}”',
+    ];
+    return Card(
+      key: Key('refund-status-${r['id']}'),
+      color: bg,
+      child: ListTile(
+        leading: Icon(icon, color: fg),
+        title: Text(title, style: TextStyle(fontWeight: FontWeight.w700, color: fg)),
+        subtitle: Text(lines.join('\n'), style: const TextStyle(height: 1.4)),
+        isThreeLine: true,
+      ),
+    );
+  }
 }
 
 class _RefundDialog extends StatefulWidget {

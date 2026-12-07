@@ -42,6 +42,7 @@ def plan_payments(status: str = "", user: User = Depends(require_section("dashbo
         q = q.where(PlanPayment.status == status)
     pays = list(db.scalars(q.order_by(PlanPayment.id.desc()).limit(500))) if q is not None else []
     paid = [p for p in pays if p.status == "paid"]
+    refunded = [p for p in pays if p.status == "refunded"]
     month = plans.today().replace(day=1)
     counts = {k: sum(1 for r in rows if r["alert"] == k) for k in order}
     return {
@@ -49,6 +50,7 @@ def plan_payments(status: str = "", user: User = Depends(require_section("dashbo
         "payments": [{**plans.payment_out(p), "client_id": p.client_id, "company_name": clients[p.client_id].company_name,
                       "payment_ref": p.payment_ref, "test": p.provider == "razorpay" and plans.test_mode()} for p in pays],
         "summary": {"collected": sum(p.amount for p in paid), "payments_paid": len(paid),
+                    "refunded": sum(p.refund_amount or 0 for p in refunded), "payments_refunded": len(refunded),
                     "this_month": sum(p.amount for p in paid if p.paid_at and p.paid_at.date() >= month),
                     **{f"plans_{k}": v for k, v in counts.items()}, "expiring_days": plans.EXPIRING_DAYS},
     }
@@ -185,6 +187,12 @@ async def razorpay_webhook(request: Request, db: Session = Depends(get_db)):
         pay = plans.by_link(db, link["id"])
         if pay:
             plans.mark_paid(db, pay, event["payload"].get("payment", {}).get("entity", {}).get("id", ""))
+            db.commit()
+    elif event.get("event") in ("refund.processed", "refund.failed"):  # a refund we started from "Complete refund"
+        rf = event["payload"].get("refund", {}).get("entity", {})
+        pay = plans.by_refund(db, rf.get("id", ""))
+        if pay:
+            pay.refund_status = rf.get("status") or event["event"].split(".")[1]
             db.commit()
     return {"ok": True}
 

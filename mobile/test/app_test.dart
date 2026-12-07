@@ -54,6 +54,9 @@ var reportNoScore = false;
 /// The fake plan has been paid for.
 var planPaid = false;
 
+/// The team has completed the owner's refund on the fake backend (plan cancelled).
+var refundDone = false;
+
 /// The fake backend uses Razorpay test keys (rzp_test_…).
 var planRazorpayTest = false;
 
@@ -209,7 +212,11 @@ MockClient fakeApi(List<String> calls) {
         sentBodies['claim'] = jsonDecode(req.body);
         return json(fixture('qr_claimed'));
       case ('GET', '/api/clients/1/refunds'):
-        return json(fixture('refunds_client'));
+        return json(fixture(refundDone ? 'refunds_client_refunded' : 'refunds_client'));
+      case ('GET', '/api/refund-requests'):
+        if (req.url.queryParameters['status'] == 'refunded') return json(fixture('refund_requests_admin_done'));
+        final open = fixture('refund_requests_admin') as Map<String, dynamic>;
+        return json(refundDone ? {...open, 'requests': [], 'counts': {'open': 0, 'refunded': 1, 'rejected': 0}} : open);
       case ('POST', '/api/clients/1/refunds'):
         sentBodies['refund'] = jsonDecode(req.body);
         return json({'id': 1, 'payment_id': (jsonDecode(req.body) as Map)['payment_id'], 'status': 'open'}, 201);
@@ -219,6 +226,17 @@ MockClient fakeApi(List<String> calls) {
         return json(fixture('legal_terms'));
     }
     if (req.method == 'POST' && RegExp(r'^/api/clients/1/qrs/\d+/link$').hasMatch(req.url.path)) return json(fixture('qr_link'));
+    final refundAct = RegExp(r'^/api/refund-requests/(\d+)/(complete|reject)$').firstMatch(req.url.path);
+    if (req.method == 'POST' && refundAct != null) {
+      final body = jsonDecode(req.body) as Map<String, dynamic>;
+      sentBodies['refund-${refundAct.group(2)}'] = {'id': int.parse(refundAct.group(1)!), ...body};
+      if (refundAct.group(2) == 'reject') {
+        return json({...((fixture('refund_requests_admin') as Map)['requests'] as List).first as Map, 'status': 'rejected', 'note': body['note']});
+      }
+      if ((body['amount'] as int) > 1600000) return json({'detail': 'The refund must be between ₹1 and ₹16,000'}, 422);
+      refundDone = true;
+      return json(fixture('refund_complete'));
+    }
     final gpDel = RegExp(r'^/api/clients/1/google-profile/posts/(\d+)$').firstMatch(req.url.path);
     if (req.method == 'DELETE' && gpDel != null) {
       sentBodies['gp-del'] = int.parse(gpDel.group(1)!);
@@ -229,7 +247,7 @@ MockClient fakeApi(List<String> calls) {
     // My Plan (fixtures captured from the real API)
     switch ((req.method, req.url.path)) {
       case ('GET', '/api/clients/1/plan'):
-        final plan = fixture(planPaid ? 'plan_client_active' : 'plan_client') as Map<String, dynamic>;
+        final plan = fixture(refundDone ? 'plan_client_refunded' : planPaid ? 'plan_client_active' : 'plan_client') as Map<String, dynamic>;
         return json(planRazorpayTest ? {...plan, 'payments_mode': 'live', 'payments_test': true} : plan);
       case ('PUT', '/api/clients/1/plan/billing'):
         sentBodies['plan-billing'] = jsonDecode(req.body);
@@ -1278,6 +1296,47 @@ void main() {
       expect(find.byKey(const Key('payment-1')), findsOneWidget);
       expect(find.text('Paid'), findsOneWidget);
     });
+
+    testWidgets('a refunded payment shows refunded and the plan ended', (tester) async {
+      refundDone = true;
+      addTearDown(() => refundDone = false);
+      await openPlan(tester, []);
+      final p = ((fixture('plan_client_refunded') as Map)['payments'] as List).first as Map;
+      await tester.scrollUntilVisible(find.byKey(Key('payment-${p['id']}')), 300, scrollable: find.byType(Scrollable).first);
+      final tile = find.byKey(Key('payment-${p['id']}'));
+      expect(find.descendant(of: tile, matching: find.text('Refunded')), findsOneWidget);
+      expect(find.descendant(of: tile, matching: find.textContaining('Refunded ₹15,520 on')), findsOneWidget);
+      expect(find.text('Expired'), findsOneWidget);
+    });
+
+    testWidgets('staff: Refunds → Complete refund', (tester) async {
+      addTearDown(() => refundDone = false);
+      sentBodies.remove('refund-complete');
+      await pumpApp(tester, []);
+      await signIn(tester, 'admin@greenmedia.in');
+      await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text('More')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'menu-refunds');
+      final r = ((fixture('refund_requests_admin') as Map)['requests'] as List).first as Map;
+      expect(find.text('Smile Dental Studio'), findsOneWidget);
+      expect(find.text('“Business is closing for renovation”'), findsOneWidget);
+      expect(find.text('Waiting (1)'), findsOneWidget);
+      await tapKey(tester, 'refund-complete-${r['id']}');
+      // filled in with what was paid less the 3% gateway charge
+      expect(tester.widget<TextField>(find.byKey(const Key('refund-amount'))).controller!.text, '15520');
+      await tester.enterText(find.byKey(const Key('refund-amount')), '17000');
+      await tapKey(tester, 'refund-confirm');
+      expect(find.text('Enter an amount between ₹1 and ₹16,000'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('refund-amount')), '15520');
+      await tester.enterText(find.byKey(const Key('refund-note')), '3% payment gateway charge deducted');
+      await tapKey(tester, 'refund-confirm');
+      expect(sentBodies['refund-complete'], {'id': r['id'], 'amount': 1552000, 'note': '3% payment gateway charge deducted'});
+      expect(find.text('Refunded ₹15,520 to Smile Dental Studio · plan cancelled'), findsOneWidget);
+      expect(find.byKey(Key('refund-complete-${r['id']}')), findsNothing);
+      await tapKey(tester, 'refunds-tab-refunded');
+      expect(find.text('Refunded ₹15,520'), findsOneWidget);
+      expect(find.text('Note: 3% payment gateway charge deducted'), findsOneWidget);
+    });
   });
 
   group('owner Settings', () {
@@ -1402,6 +1461,18 @@ void main() {
       final paid = ((fixture('refunds_client') as Map)['payments'] as List).first as Map;
       expect(sentBodies['refund'], {'payment_id': paid['id'], 'reason': 'Not for us'});
       expect(find.textContaining('Refund requested'), findsOneWidget);
+    });
+
+    testWidgets('a completed refund: amount, date, plan cancelled', (tester) async {
+      refundDone = true;
+      addTearDown(() => refundDone = false);
+      await openSettings(tester, []);
+      await tapKey(tester, 'set-refund');
+      final r = ((fixture('refunds_client_refunded') as Map)['requests'] as List).first as Map;
+      final card = find.byKey(Key('refund-status-${r['id']}'));
+      expect(find.descendant(of: card, matching: find.text('Refunded ₹15,520')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.textContaining('your plan is cancelled')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.textContaining('3% payment gateway charge deducted')), findsOneWidget);
     });
 
     testWidgets('delete account needs DELETE typed, then signs out', (tester) async {

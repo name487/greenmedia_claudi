@@ -230,6 +230,33 @@ def payment_out(p: PlanPayment) -> dict:
 GATEWAY_FEE_PCT = 3  # the refund policy deducts the payment gateway's charges
 
 
+def refundable(p: PlanPayment, open_ids: set[int]) -> tuple[bool, str]:
+    """Whether the owner may cancel this plan for a refund (Refund Request, or Cancel plan on My Plan): paid, not a
+    monthly plan, no request already, and within settings.refund_days of paying."""
+    if p.status != "paid":
+        return False, "Only a paid plan can be cancelled"
+    if not PLAN.get(p.plan_key) or p.plan_key == "social_monthly":
+        return False, "Monthly plans aren't refundable"
+    if p.id in open_ids:
+        return False, "Refund already requested"
+    paid = p.paid_at.replace(tzinfo=timezone.utc) if p.paid_at and p.paid_at.tzinfo is None else p.paid_at
+    if not paid or datetime.now(timezone.utc) - paid > timedelta(days=settings.refund_days):
+        return False, f"More than {settings.refund_days} days since payment"
+    return True, ""
+
+
+def refund_requests(db: Session, payment_ids) -> dict[int, dict]:
+    """The latest refund request for each payment: {payment_id: {id, status, note, refund_amount, created_at}}."""
+    from .models import RefundRequest
+    ids = list(payment_ids)
+    out: dict[int, dict] = {}
+    if ids:
+        for r in db.scalars(select(RefundRequest).where(RefundRequest.payment_id.in_(ids)).order_by(RefundRequest.id)):
+            out[r.payment_id] = {"id": r.id, "status": r.status, "note": r.note or "", "reason": r.reason or "",
+                                 "refund_amount": r.refund_amount, "created_at": _iso(r.created_at)}
+    return out
+
+
 def suggested_refund(pay: PlanPayment) -> int:
     """The amount the team is offered by default: what was paid, less the gateway's charges (they can change it)."""
     return pay.amount - pay.amount * GATEWAY_FEE_PCT // 100

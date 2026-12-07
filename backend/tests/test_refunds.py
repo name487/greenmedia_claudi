@@ -136,3 +136,24 @@ def test_refund_window(client, portal):
         db.get(PlanPayment, late).paid_at = datetime.now(timezone.utc) - timedelta(days=6, hours=23)
         db.commit()
     assert _ask(client, portal, late)
+
+
+def test_cancel_from_my_plan_shows_for_the_team(client, admin, portal):
+    month, year = _paid(client, portal, "social_monthly"), _paid(client, portal, "pro_12")
+    pays = {p["id"]: p for p in client.get("/api/clients/1/plan", headers=portal).json()["payments"]}
+    assert pays[year]["can_cancel"] and pays[year]["refund_request"] is None
+    assert not pays[month]["can_cancel"] and pays[month]["why_not"] == "Monthly plans aren't refundable"
+    # the owner taps Cancel plan (the same request as Settings → Refund Request)
+    rid = _ask(client, portal, year, "Too expensive for us")
+    p = next(x for x in client.get("/api/clients/1/plan", headers=portal).json()["payments"] if x["id"] == year)
+    assert not p["can_cancel"] and p["refund_request"]["status"] == "open" and p["status"] == "paid"
+    # the web Payments page: the payment and the client are flagged
+    ov = client.get("/api/plan-payments", headers=admin).json()
+    row = next(x for x in ov["payments"] if x["id"] == year)
+    assert row["refund_request"] == {**row["refund_request"], "id": rid, "status": "open", "reason": "Too expensive for us"}
+    assert next(x for x in ov["plans"] if x["client_id"] == 1)["cancel_requested"] and ov["summary"]["cancel_requests"] >= 1
+    # completed: no longer flagged, the plan falls back to the month
+    client.post(f"/api/refund-requests/{rid}/complete", headers=admin, json={})
+    ov = client.get("/api/plan-payments", headers=admin).json()
+    assert not next(x for x in ov["plans"] if x["client_id"] == 1)["cancel_requested"]
+    assert next(x for x in ov["payments"] if x["id"] == year)["refund_request"]["status"] == "refunded"

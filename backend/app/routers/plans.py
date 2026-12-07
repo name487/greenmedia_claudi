@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from .. import plans
 from ..config import settings
 from ..db import get_db
-from ..models import Client, PlanPayment, User
+from ..models import Client, PlanPayment, RefundRequest, User
 from ..security import audit, can, get_client, require_section, visible_client_ids
 
 router = APIRouter(prefix="/api/clients", tags=["my plan"])
@@ -31,16 +31,19 @@ def plan_payments(status: str = "", user: User = Depends(require_section("dashbo
     ids = visible_client_ids(db, user)
     clients = {c.id: c for c in db.scalars(select(Client).where(Client.id.in_(ids)))} if ids else {}
     order = {"expired": 0, "expiring": 1, "active": 2, "none": 3}
+    asking = set(db.scalars(select(RefundRequest.client_id).where(RefundRequest.client_id.in_(ids), RefundRequest.status == "open"))) if ids else set()
     rows = []
     for c in clients.values():
         st = plans.status(c)
         rows.append({"client_id": c.id, "company_name": c.company_name, "state": st["state"], "alert": plans.alert(st),
-                     "plan_name": st["plan"]["name"] if st["plan"] else "", "valid_until": st["valid_until"], "days_left": st["days_left"]})
+                     "plan_name": st["plan"]["name"] if st["plan"] else "", "valid_until": st["valid_until"], "days_left": st["days_left"],
+                     "cancel_requested": c.id in asking})
     rows.sort(key=lambda r: (order[r["alert"]], r["valid_until"] or "9999", r["company_name"].lower()))
     q = select(PlanPayment).where(PlanPayment.client_id.in_(ids), PlanPayment.status != "created") if ids else None
     if q is not None and status:
         q = q.where(PlanPayment.status == status)
     pays = list(db.scalars(q.order_by(PlanPayment.id.desc()).limit(500))) if q is not None else []
+    reqs = plans.refund_requests(db, (p.id for p in pays))
     paid = [p for p in pays if p.status == "paid"]
     refunded = [p for p in pays if p.status == "refunded"]
     month = plans.today().replace(day=1)
@@ -48,11 +51,12 @@ def plan_payments(status: str = "", user: User = Depends(require_section("dashbo
     return {
         "plans": rows,
         "payments": [{**plans.payment_out(p), "client_id": p.client_id, "company_name": clients[p.client_id].company_name,
-                      "payment_ref": p.payment_ref, "test": p.provider == "razorpay" and plans.test_mode()} for p in pays],
+                      "payment_ref": p.payment_ref, "test": p.provider == "razorpay" and plans.test_mode(),
+                      "refund_request": reqs.get(p.id)} for p in pays],
         "summary": {"collected": sum(p.amount for p in paid), "payments_paid": len(paid),
                     "refunded": sum(p.refund_amount or 0 for p in refunded), "payments_refunded": len(refunded),
                     "this_month": sum(p.amount for p in paid if p.paid_at and p.paid_at.date() >= month),
-                    **{f"plans_{k}": v for k, v in counts.items()}, "expiring_days": plans.EXPIRING_DAYS},
+                    **{f"plans_{k}": v for k, v in counts.items()}, "expiring_days": plans.EXPIRING_DAYS, "cancel_requests": len(asking)},
     }
 GSTIN = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 
@@ -68,11 +72,18 @@ def my_plan(client_id: int, user: User = Depends(require_section("dashboard")), 
     for p in db.scalars(select(PlanPayment).where(PlanPayment.client_id == c.id, PlanPayment.status == "created")):
         plans.refresh(db, p)
     db.commit()
-    pays = db.scalars(select(PlanPayment).where(PlanPayment.client_id == c.id, PlanPayment.status != "created").order_by(PlanPayment.id.desc()))
+    pays = list(db.scalars(select(PlanPayment).where(PlanPayment.client_id == c.id, PlanPayment.status != "created").order_by(PlanPayment.id.desc())))
+    reqs = plans.refund_requests(db, (p.id for p in pays))
+    open_ids = {pid for pid, r in reqs.items() if r["status"] != "rejected"}
+    can_buy = user.client_id == c.id or can(user, "client.edit")
+
+    def row(p: PlanPayment) -> dict:
+        ok, why = plans.refundable(p, open_ids)
+        return {**plans.payment_out(p), "can_cancel": ok and can_buy, "why_not": why, "refund_request": reqs.get(p.id)}
     return {"status": plans.status(c), "offer": plans.OFFER, "plans": plans.PLANS, "default_plan": plans.DEFAULT_PLAN, "compare": plans.COMPARE,
             "billing": {"gstin": "", "billing_address": "", "shipping_same": True, "shipping_address": "", **(c.billing or {})},
-            "payments": [plans.payment_out(p) for p in pays], "mandates": [], "payments_mode": plans.mode(), "payments_test": plans.test_mode(),
-            "can_buy": user.client_id == c.id or can(user, "client.edit")}
+            "payments": [row(p) for p in pays], "mandates": [], "payments_mode": plans.mode(), "payments_test": plans.test_mode(),
+            "can_buy": can_buy, "refund_days": settings.refund_days}
 
 
 class BillingIn(BaseModel):

@@ -5,7 +5,7 @@
    "key": "pro_12",
    "name": "Pro"
   },
-  "valid_until": "2027-10-18",
+  "valid_until": "2027-12-06",
   "days_left": 364
  },
  "offer": {
@@ -211,21 +211,30 @@
  },
  "payments": [
   {
-   "id": 1,
+   "id": 7,
    "plan": "pro_12",
    "plan_name": "12 Months",
-   "amount": 1440000,
+   "amount": 1600000,
    "list_amount": 1600000,
-   "coupon": "WELCOME10",
+   "coupon": "",
    "status": "paid",
    "demo": true,
-   "created_at": "2026-10-19T06:34:59.644637+00:00",
-   "paid_at": "2026-10-19T06:34:59.669799+00:00",
-   "period_start": "2026-10-19",
-   "period_end": "2027-10-18"
+   "created_at": "2026-12-07T09:30:35.233999+00:00",
+   "paid_at": "2026-12-07T09:30:35.248936+00:00",
+   "period_start": "2026-12-07",
+   "period_end": "2027-12-06",
+   "refund_amount": null,
+   "refund_ref": "",
+   "refund_status": "",
+   "refunded_at": null,
+   "can_cancel": true,
+   "why_not": "",
+   "refund_request": null
   }
  ],
  "mandates": [],
  "payments_mode": "demo",
- "can_buy": true
+ "payments_test": false,
+ "can_buy": true,
+ "refund_days": 7
 }

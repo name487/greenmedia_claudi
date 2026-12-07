@@ -72,6 +72,21 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
     }
   }
 
+  /// Cancel a plan bought within the refund window: asks for the reason, then sends a refund request to the team.
+  Future<void> _cancel(Map<String, dynamic> p) async {
+    final reason = await showDialog<String>(context: context, builder: (_) => _CancelDialog(p: p, days: (_d!['refund_days'] as num?) ?? 7));
+    if (reason == null || !mounted) return;
+    try {
+      await context.read<Session>().api.post('/api/clients/${widget.clientId}/refunds', {'payment_id': p['id'], 'reason': reason});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cancellation requested — we’ll process your refund within 2 working days'), backgroundColor: green));
+      _load();
+    } on ApiException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message), backgroundColor: Colors.red.shade700));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _d;
@@ -100,7 +115,7 @@ class _MyPlanScreenState extends State<MyPlanScreen> {
                 if ((d['payments'] as List).isEmpty)
                   const _NoPayments()
                 else
-                  for (final p in (d['payments'] as List).cast<Map<String, dynamic>>()) _PaymentTile(p: p),
+                  for (final p in (d['payments'] as List).cast<Map<String, dynamic>>()) _PaymentTile(p: p, onCancel: () => _cancel(p)),
               ]),
             ),
     );
@@ -249,34 +264,134 @@ class _NoPayments extends StatelessWidget {
 }
 
 class _PaymentTile extends StatelessWidget {
-  const _PaymentTile({required this.p});
+  const _PaymentTile({required this.p, required this.onCancel});
   final Map<String, dynamic> p;
+  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
     final paid = p['status'] == 'paid';
     final refunded = p['status'] == 'refunded';
     const amber = Color(0xFFE08A1E);
-    final colour = paid ? green : refunded ? amber : red;
+    final req = p['refund_request'] as Map<String, dynamic>?;
+    final asking = paid && req?['status'] == 'open';
+    final colour = asking || refunded ? amber : paid ? green : red;
+    final day = DateFormat('d MMM yyyy');
     final when = DateTime.parse((p['paid_at'] ?? p['created_at']) as String).toLocal();
     final period = p['period_end'] == null
         ? ''
         : '  ·  ${DateFormat('d MMM yy').format(DateTime.parse(p['period_start'] as String))} – ${DateFormat('d MMM yy').format(DateTime.parse(p['period_end'] as String))}';
     final refund = refunded && p['refunded_at'] != null
-        ? '\nRefunded ${rupees(p['refund_amount'] as num)} on ${DateFormat('d MMM yyyy').format(DateTime.parse(p['refunded_at'] as String).toLocal())} · plan cancelled'
+        ? '\nRefunded ${rupees(p['refund_amount'] as num)} on ${day.format(DateTime.parse(p['refunded_at'] as String).toLocal())} · plan cancelled'
         : '';
+    final status = asking ? 'Cancelling' : paid ? 'Paid' : (p['status'] as String)[0].toUpperCase() + (p['status'] as String).substring(1);
     return Card(
       key: Key('payment-${p['id']}'),
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: ListTile(
-        leading: CircleAvatar(
-            backgroundColor: colour.withValues(alpha: .12), child: Icon(paid ? Icons.check : refunded ? Icons.undo_rounded : Icons.close, color: colour)),
-        title: Text('${p['plan_name']} · ${rupees(p['amount'] as num)}${p['demo'] == true ? ' (practice)' : ''}'),
-        subtitle: Text('${DateFormat('d MMM yyyy').format(when)}$period${(p['coupon'] as String).isEmpty ? '' : '  ·  ${p['coupon']}'}$refund'),
-        isThreeLine: refund.isNotEmpty,
-        trailing: Text(paid ? 'Paid' : (p['status'] as String)[0].toUpperCase() + (p['status'] as String).substring(1),
-            style: TextStyle(color: colour, fontWeight: FontWeight.w600)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ListTile(
+          leading: CircleAvatar(
+              backgroundColor: colour.withValues(alpha: .12),
+              child: Icon(asking ? Icons.hourglass_top : paid ? Icons.check : refunded ? Icons.undo_rounded : Icons.close, color: colour)),
+          title: Text('${p['plan_name']} · ${rupees(p['amount'] as num)}${p['demo'] == true ? ' (practice)' : ''}'),
+          subtitle: Text('${day.format(when)}$period${(p['coupon'] as String).isEmpty ? '' : '  ·  ${p['coupon']}'}$refund'),
+          isThreeLine: refund.isNotEmpty,
+          trailing: Text(status, style: TextStyle(color: colour, fontWeight: FontWeight.w600)),
+        ),
+        if (asking)
+          _Note(
+            key: Key('cancel-requested-${p['id']}'),
+            colour: amber,
+            text: 'Cancellation requested on ${day.format(DateTime.parse(req!['created_at'] as String).toLocal())}. '
+                'Your plan stays active until our team completes the refund (within 2 working days).',
+          ),
+        if (paid && req?['status'] == 'rejected')
+          _Note(
+            key: Key('cancel-rejected-${p['id']}'),
+            colour: red,
+            text: 'Cancellation not approved${(req!['note'] as String).isEmpty ? '' : ': ${req['note']}'}',
+          ),
+        if (p['can_cancel'] == true)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: OutlinedButton.icon(
+              key: Key('cancel-plan-${p['id']}'),
+              style: OutlinedButton.styleFrom(foregroundColor: red, side: const BorderSide(color: red)),
+              onPressed: onCancel,
+              icon: const Icon(Icons.cancel_outlined, size: 18),
+              label: const Text('Cancel plan & get a refund'),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _Note extends StatelessWidget {
+  const _Note({super.key, required this.colour, required this.text});
+  final Color colour;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(color: colour.withValues(alpha: .10), borderRadius: BorderRadius.circular(10)),
+        child: Text(text, style: TextStyle(fontSize: 12.5, color: Color.lerp(colour, Colors.black, .35), height: 1.35)),
+      );
+}
+
+/// What cancelling means (refund after the policy's deductions, plan ends when it's refunded), and why.
+class _CancelDialog extends StatefulWidget {
+  const _CancelDialog({required this.p, required this.days});
+  final Map<String, dynamic> p;
+  final num days;
+
+  @override
+  State<_CancelDialog> createState() => _CancelDialogState();
+}
+
+class _CancelDialogState extends State<_CancelDialog> {
+  final _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    return AlertDialog(
+      title: const Text('Cancel this plan?'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${p['plan_name']} · ${rupees(p['amount'] as num)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Text('Plans can be cancelled within ${widget.days} days of paying. Our team refunds you after the deductions in the '
+              'refund policy (3% payment gateway charge, and onboarding or GST where they apply). The amount reaches your '
+              'account in 5–7 business days. Your plan stays active until the refund is done.',
+              style: const TextStyle(fontSize: 13, height: 1.4)),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('cancel-reason'),
+            controller: _reason,
+            maxLines: 3,
+            maxLength: 1000,
+            decoration: const InputDecoration(labelText: 'Why are you cancelling? (optional)', border: OutlineInputBorder()),
+          ),
+        ]),
       ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep plan')),
+        FilledButton(
+          key: const Key('cancel-confirm'),
+          style: FilledButton.styleFrom(backgroundColor: red),
+          onPressed: () => Navigator.pop(context, _reason.text.trim()),
+          child: const Text('Cancel plan'),
+        ),
+      ],
     );
   }
 }

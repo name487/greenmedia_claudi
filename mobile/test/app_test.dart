@@ -57,6 +57,9 @@ var planPaid = false;
 /// The team has completed the owner's refund on the fake backend (plan cancelled).
 var refundDone = false;
 
+/// The owner has asked to cancel (a refund request is waiting) on the fake backend.
+var refundAsked = false;
+
 /// The fake backend uses Razorpay test keys (rzp_test_…).
 var planRazorpayTest = false;
 
@@ -219,6 +222,7 @@ MockClient fakeApi(List<String> calls) {
         return json(refundDone ? {...open, 'requests': [], 'counts': {'open': 0, 'refunded': 1, 'rejected': 0}} : open);
       case ('POST', '/api/clients/1/refunds'):
         sentBodies['refund'] = jsonDecode(req.body);
+        refundAsked = true;
         return json({'id': 1, 'payment_id': (jsonDecode(req.body) as Map)['payment_id'], 'status': 'open'}, 201);
       case ('GET', '/api/legal/privacy'):
         return json(fixture('legal_privacy'));
@@ -247,7 +251,7 @@ MockClient fakeApi(List<String> calls) {
     // My Plan (fixtures captured from the real API)
     switch ((req.method, req.url.path)) {
       case ('GET', '/api/clients/1/plan'):
-        final plan = fixture(refundDone ? 'plan_client_refunded' : planPaid ? 'plan_client_active' : 'plan_client') as Map<String, dynamic>;
+        final plan = fixture(refundDone ? 'plan_client_refunded' : refundAsked ? 'plan_client_cancelling' : planPaid ? 'plan_client_active' : 'plan_client') as Map<String, dynamic>;
         return json(planRazorpayTest ? {...plan, 'payments_mode': 'live', 'payments_test': true} : plan);
       case ('PUT', '/api/clients/1/plan/billing'):
         sentBodies['plan-billing'] = jsonDecode(req.body);
@@ -1293,8 +1297,31 @@ void main() {
       await tapKey(tester, 'plan-done');
       expect(find.text('Active'), findsOneWidget);
       expect(find.textContaining('Valid till'), findsOneWidget);
-      expect(find.byKey(const Key('payment-1')), findsOneWidget);
+      expect(find.byKey(Key('payment-${(((fixture('plan_client_active') as Map)['payments'] as List).first as Map)['id']}')), findsOneWidget);
       expect(find.text('Paid'), findsOneWidget);
+    });
+
+    testWidgets('Cancel plan asks why, then shows the cancellation waiting', (tester) async {
+      addTearDown(() {
+        planPaid = false;
+        refundAsked = false;
+      });
+      sentBodies.remove('refund');
+      await openPlan(tester, []);
+      planPaid = true;
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 300)); // pull to refresh
+      await tester.pumpAndSettle();
+      final p = ((fixture('plan_client_active') as Map)['payments'] as List).first as Map;
+      await tapKey(tester, 'cancel-plan-${p['id']}');
+      expect(find.text('Cancel this plan?'), findsOneWidget);
+      expect(find.textContaining('within 7 days of paying'), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('cancel-reason')), 'Too expensive for us');
+      await tapKey(tester, 'cancel-confirm');
+      expect(sentBodies['refund'], {'payment_id': p['id'], 'reason': 'Too expensive for us'});
+      expect(find.textContaining('Cancellation requested'), findsWidgets);
+      await tester.scrollUntilVisible(find.byKey(Key('cancel-requested-${p['id']}')), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.byKey(Key('cancel-plan-${p['id']}')), findsNothing);
+      expect(find.descendant(of: find.byKey(Key('payment-${p['id']}')), matching: find.text('Cancelling')), findsOneWidget);
     });
 
     testWidgets('a refunded payment shows refunded and the plan ended', (tester) async {

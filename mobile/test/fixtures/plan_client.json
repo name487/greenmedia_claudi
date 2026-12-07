@@ -209,5 +209,7 @@
  "payments": [],
  "mandates": [],
  "payments_mode": "demo",
- "can_buy": true
+ "payments_test": false,
+ "can_buy": true,
+ "refund_days": 7
 }

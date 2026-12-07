@@ -297,17 +297,6 @@ def scan(code: str, db: Session = Depends(get_db)):
 
 # ---------- Refund Request ----------
 
-def _refundable(p: PlanPayment, open_ids: set[int]) -> tuple[bool, str]:
-    if not plans.PLAN.get(p.plan_key) or p.plan_key == "social_monthly":
-        return False, "Monthly plans aren't refundable"
-    if p.id in open_ids:
-        return False, "Refund already requested"
-    paid = p.paid_at.replace(tzinfo=timezone.utc) if p.paid_at and p.paid_at.tzinfo is None else p.paid_at
-    if not paid or datetime.now(timezone.utc) - paid > timedelta(days=settings.refund_days):
-        return False, f"More than {settings.refund_days} days since payment"
-    return True, ""
-
-
 @router.get("/{client_id}/refunds")
 def refunds(client_id: int, user: User = Depends(require_section("dashboard")), db: Session = Depends(get_db)):
     c = get_client(db, user, client_id)
@@ -315,7 +304,7 @@ def refunds(client_id: int, user: User = Depends(require_section("dashboard")), 
     open_ids = {r.payment_id for r in reqs if r.status != "rejected"}
     pays = []
     for p in db.scalars(select(PlanPayment).where(PlanPayment.client_id == c.id, PlanPayment.status == "paid").order_by(PlanPayment.id.desc())):
-        ok, why = _refundable(p, open_ids)
+        ok, why = plans.refundable(p, open_ids)
         pays.append({**plans.payment_out(p), "refundable": ok, "why_not": why})
     return {"policy": legal.refund_policy(), "payments": pays,
             "requests": [{"id": r.id, "payment_id": r.payment_id, "status": r.status, "reason": r.reason, "created_at": _iso(r.created_at),
@@ -336,7 +325,7 @@ def request_refund(client_id: int, body: RefundIn, user: User = Depends(require_
     if not p:
         raise HTTPException(404, "Payment not found")
     open_ids = set(db.scalars(select(RefundRequest.payment_id).where(RefundRequest.client_id == c.id, RefundRequest.status != "rejected")))
-    ok, why = _refundable(p, open_ids)
+    ok, why = plans.refundable(p, open_ids)
     if not ok:
         raise HTTPException(409, why)
     r = RefundRequest(tenant_id=c.tenant_id, client_id=c.id, payment_id=p.id, reason=body.reason.strip(), created_by=user.id)
